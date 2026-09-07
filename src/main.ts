@@ -1,5 +1,7 @@
 import Phaser from "phaser";
 import { BootScene } from "./scenes/BootScene";
+import { PlayScene } from "./scenes/PlayScene";
+import { TUNING } from "./config/tuning";
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -11,7 +13,14 @@ const config: Phaser.Types.Core.GameConfig = {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
-  scene: [BootScene],
+  physics: {
+    default: "matter",
+    matter: {
+      gravity: { x: 0, y: TUNING.WORLD.GRAVITY_Y },
+      debug: true,
+    },
+  },
+  scene: [BootScene, PlayScene],
 };
 
 new Phaser.Game(config);
