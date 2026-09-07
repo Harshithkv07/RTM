@@ -1,0 +1,19 @@
+import Phaser from "phaser";
+
+export class BootScene extends Phaser.Scene {
+  constructor() {
+    super("BootScene");
+  }
+
+  create(): void {
+    this.cameras.main.setBackgroundColor("#111111");
+
+    this.add
+      .text(this.scale.width / 2, this.scale.height / 2, "Hello Markets", {
+        fontFamily: "sans-serif",
+        fontSize: "64px",
+        color: "#ffffff",
+      })
+      .setOrigin(0.5);
+  }
+}
