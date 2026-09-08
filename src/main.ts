@@ -1,7 +1,10 @@
 import Phaser from "phaser";
 import { BootScene } from "./scenes/BootScene";
 import { PlayScene } from "./scenes/PlayScene";
+import { TerrainDebugScene } from "./scenes/TerrainDebugScene";
 import { TUNING } from "./config/tuning";
+
+const debugTerrain = new URLSearchParams(window.location.search).get("debug") === "terrain";
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -20,7 +23,7 @@ const config: Phaser.Types.Core.GameConfig = {
       debug: true,
     },
   },
-  scene: [BootScene, PlayScene],
+  scene: debugTerrain ? [TerrainDebugScene] : [BootScene, PlayScene],
 };
 
 new Phaser.Game(config);

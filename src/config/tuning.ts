@@ -25,4 +25,27 @@ export const TUNING = {
     RESPAWN_DELAY_MS: 1000,
     DEATH_Y: 1200,
   },
+  TERRAIN: {
+    CHILL: {
+      SMOOTH_WINDOW: 9,
+      VOLATILITY_FACTOR: 1,
+      MAX_SLOPE_DEG: 28,
+      TEXTURE_FREQ: 0.25,
+      TEXTURE_AMP: 0.015,
+    },
+    STANDARD: {
+      SMOOTH_WINDOW: 5,
+      VOLATILITY_FACTOR: 1.8,
+      MAX_SLOPE_DEG: 38,
+      TEXTURE_FREQ: 0.35,
+      TEXTURE_AMP: 0.02,
+    },
+    VOLATILE: {
+      SMOOTH_WINDOW: 3,
+      VOLATILITY_FACTOR: 3,
+      MAX_SLOPE_DEG: 50,
+      TEXTURE_FREQ: 0.5,
+      TEXTURE_AMP: 0.03,
+    },
+  },
 } as const;

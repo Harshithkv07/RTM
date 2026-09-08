@@ -29,7 +29,25 @@ Players ride historical crashes, live daily charts, or upload their own graphs.
 
 ## Current phase
 [Update this each phase — Claude Code checks it]
-Phase: 2 — Bike feel (the make-or-break phase)
+Phase: 3 — Terrain interpretation engine
+
+## Phase 3 notes
+- `amplifyVolatility` in `TerrainGenerator.ts` uses exponent `factor` on the
+  signed delta, not `1/factor` as the build plan's prompt 3A literally states.
+  A unit test proved the literal `1/factor` formula does the opposite of its
+  stated goal (it amplifies small noise more than big moves, since exponents
+  below 1 pull small values toward 1 faster than large ones). `factor` alone
+  correctly suppresses small deltas relative to big ones as it grows.
+- Test data files in `public/data/*.json` are wrapped objects
+  (`{ ticker, period, synthetic, note, data: [{t, price}] }`), not the bare
+  `[{t, price}, ...]` array prompt 3C describes — matches the `synthetic: true`
+  marker requirement from prompt 4A and lets the debug scene label the graph.
+  Only the anchor points documented in each file's `note` (S&P Oct'07 high /
+  Mar'09 low, BTC Apr/Jul/Nov '21 levels) are real; daily values between them
+  are synthetic interpolation with noise, not actual closes.
+- `TerrainDebugScene` (`?debug=terrain` query param) currently only loads
+  `test-sp500-2008.json` per prompt 3B; the BTC and flat-month files exist as
+  fixtures for later use but aren't wired into the debug view yet.
 
 ## Phase 2 notes
 - Rider (torso + head) is fused into one compound Matter body with the chassis
