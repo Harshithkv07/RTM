@@ -63,6 +63,36 @@ Phase: 5 — Game shell & UX
   `navigator.share`/`navigator.vibrate` behavior, or the CSS crossfade timing
   live — that needs a real device or a focused desktop tab.
 
+## Phase 5 follow-up (live browser testing)
+- Bug found and fixed: the `?preset=` dev shortcut used to register only
+  `[PlayScene, ResultsScene]`, so `ResultsScene`'s "Try another" (targets
+  `MenuScene`) silently no-opped in that mode - `MenuScene` didn't exist in
+  that game instance. Fixed by always registering the full 5-scene list;
+  `BootScene` now checks for `?preset=` itself and jumps straight to
+  `PlayScene` (skipping Menu/StoryCard) instead of the scene list being
+  trimmed. `PlayScene`'s own query-param fallback still picks up
+  `presetId`/`difficulty` from the URL either way.
+- Confirmed this preview tab's `document.hidden`/`visibilityState` are not
+  reliable signals of whether Phaser's loop is actually ticking here - they
+  reported "visible" while the loop was still effectively frozen most of the
+  time, with only brief windows (right after navigation) where real clicks
+  and rAF-driven updates got through. In one such window, real clicks (menu
+  tile -> story card -> difficulty chip -> Ride it) worked and rendered
+  correctly. To get reliable, repeatable verification of gameplay beyond that
+  window, `window.__game.step(time, delta)` (the top-level Game step, not an
+  individual scene's `sys.step()`) is required - it's what actually flushes
+  Phaser's queued scene stop/start operations and processes the Time plugin's
+  pending timer insertions; without it, `delayedCall`-based respawns and
+  scene transitions never fire even though physics (`matter.world.step()`)
+  keeps working. Driven this way, verified live: crash -> 1s respawn ->
+  resumed control; 3 crashes -> wipeout -> score computed (correctly clamped
+  to 0 for a bad run) -> persisted to localStorage -> ResultsScene rendered
+  with real preset/accent color -> "Try another" -> back to a real MenuScene
+  with all 5 tiles. Automated key-repeat presses did NOT reliably simulate a
+  held key (each is a discrete press-release pair), so "hold gas and feel it
+  accelerate" still isn't something this environment can demonstrate - that
+  part needs you, on a real focused tab.
+
 ## Phase 4 notes
 - No menu exists yet (that's phase 5), so presets are rideable now via
   `PlayScene` with a `?preset=<id>` query param (ids are the `PRESETS[].id`

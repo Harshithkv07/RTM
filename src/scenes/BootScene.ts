@@ -16,6 +16,9 @@ export class BootScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    this.time.delayedCall(400, () => this.scene.start("MenuScene"));
+    const hasDirectPreset = new URLSearchParams(window.location.search).has("preset");
+    const nextScene = hasDirectPreset ? "PlayScene" : "MenuScene";
+
+    this.time.delayedCall(400, () => this.scene.start(nextScene));
   }
 }

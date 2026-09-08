@@ -8,13 +8,10 @@ import { ResultsScene } from "./scenes/ResultsScene";
 import { TerrainDebugScene } from "./scenes/TerrainDebugScene";
 import { TUNING } from "./config/tuning";
 
-const params = new URLSearchParams(window.location.search);
-const debugTerrain = params.get("debug") === "terrain";
-const directPreset = params.get("preset") !== null;
+const debugTerrain = new URLSearchParams(window.location.search).get("debug") === "terrain";
 
 function resolveScenes(): Phaser.Types.Scenes.SceneType[] {
   if (debugTerrain) return [TerrainDebugScene];
-  if (directPreset) return [PlayScene, ResultsScene];
   return [BootScene, MenuScene, StoryCardScene, PlayScene, ResultsScene];
 }
 
