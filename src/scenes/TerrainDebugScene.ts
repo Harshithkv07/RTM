@@ -39,7 +39,7 @@ export class TerrainDebugScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.json("sp500", "/data/test-sp500-2008.json");
+    this.load.json("sp500", "/data/gfc-2008.json");
   }
 
   create(): void {
@@ -124,8 +124,8 @@ export class TerrainDebugScene extends Phaser.Scene {
         `SMOOTH_WINDOW: ${this.params.SMOOTH_WINDOW}`,
         `VOLATILITY_FACTOR: ${this.params.VOLATILITY_FACTOR.toFixed(2)}`,
         `MAX_SLOPE_DEG: ${this.params.MAX_SLOPE_DEG}`,
-        `TEXTURE_FREQ: ${this.params.TEXTURE_FREQ}`,
-        `TEXTURE_AMP: ${this.params.TEXTURE_AMP}`,
+        `TEXTURE_WAVELENGTH_PX: ${this.params.TEXTURE_WAVELENGTH_PX}`,
+        `TEXTURE_AMP_PX: ${this.params.TEXTURE_AMP_PX}`,
       ].join("\n")
     );
   }

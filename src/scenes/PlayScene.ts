@@ -15,8 +15,25 @@ import { HUD } from "../ui/HUD";
 import { transitionToScene } from "../ui/sceneTransition";
 
 const WORLD_BOUNDS = { x: -200, y: -2000, width: 5800, height: 4000 };
-const PRESET_WORLD_WIDTH = 6000;
-const PRESET_WORLD_HEIGHT = 900;
+
+/**
+ * A generated map is a full year (or era) of closes stretched over a long ride —
+ * minutes rather than the ~25 seconds the original 6000px world gave.
+ *
+ * Height is sized against the BIKE, not against the width. Scaling height with
+ * width (4500 was tried) keeps slope angles identical on paper but makes every
+ * feature five times larger relative to a bike that didn't grow: descents run
+ * five times longer, so the bike arrives at each crest far faster and spends
+ * most of the ride launched. At this height a typical day's move is a hill the
+ * bike's size and a crash day is a genuine cliff.
+ */
+// The one knob for ride length. Measured pace with a competent line is roughly
+// 110-155 px/s depending on the map, so this is about a 2.5-3.5 minute run;
+// 6000 (the original) was ~25 seconds.
+const PRESET_WORLD_WIDTH = 24000;
+const PRESET_WORLD_HEIGHT = 2000;
+/** Below the deepest terrain plus a margin — anything past this has fallen out of the world. */
+const PRESET_DEATH_Y = PRESET_WORLD_HEIGHT + 500;
 const SWIPE_THRESHOLD = 40;
 const WHEEL_LABELS = new Set(["wheelRear", "wheelFront"]);
 const TERRAIN_FILL_COLOR = 0x161b2e;
@@ -33,9 +50,6 @@ interface PriceDataFile {
 interface PlaySceneData {
   presetId?: string;
   difficulty?: DifficultyName;
-  /** A chart imported/traced by the player (phase 6), ridden instead of a preset. */
-  customPrices?: number[];
-  customTitle?: string;
 }
 
 export class PlayScene extends Phaser.Scene {
@@ -52,15 +66,15 @@ export class PlayScene extends Phaser.Scene {
   private readonly followTarget = { x: 0, y: 0 };
   private preset: Preset | undefined;
   private difficulty: DifficultyName | undefined;
-  private customPrices: number[] | undefined;
-  private customTitle: string | undefined;
   private terrainWidth = 0;
+  private deathY: number = TUNING.WORLD.DEATH_Y;
 
   private hud!: HUD;
   private bikeRenderer!: BikeRenderer;
   private crashCount = 0;
   private airborneMs = 0;
   private groundContacts = 0;
+  private offGroundMs = 0;
   private maxDistanceX = 0;
   private rideStartTime = 0;
   private finished = false;
@@ -80,16 +94,13 @@ export class PlayScene extends Phaser.Scene {
       | DifficultyName
       | undefined;
 
-    this.customPrices = data?.customPrices;
-    this.customTitle = data?.customTitle;
-
-    // An imported chart takes precedence — it's what the player just built.
-    this.preset = this.customPrices ? undefined : presetId ? PRESETS.find((p) => p.id === presetId) : undefined;
+    this.preset = presetId ? PRESETS.find((p) => p.id === presetId) : undefined;
     this.difficulty = this.preset ? (difficultyParam ?? this.preset.recommendedDifficulty) : undefined;
 
     this.crashCount = 0;
     this.airborneMs = 0;
     this.groundContacts = 0;
+    this.offGroundMs = 0;
     this.maxDistanceX = 0;
     this.finished = false;
     this.isRespawning = false;
@@ -106,19 +117,16 @@ export class PlayScene extends Phaser.Scene {
   }
 
   create(): void {
-    const generatedWorld = Boolean(this.preset || this.customPrices);
+    const generatedWorld = Boolean(this.preset);
     const bounds = generatedWorld
-      ? { x: -200, y: -2000, width: PRESET_WORLD_WIDTH + 400, height: 4000 }
+      ? { x: -200, y: -2000, width: PRESET_WORLD_WIDTH + 400, height: PRESET_WORLD_HEIGHT + 3000 }
       : WORLD_BOUNDS;
+    this.deathY = generatedWorld ? PRESET_DEATH_Y : TUNING.WORLD.DEATH_Y;
 
     this.matter.world.setBounds(bounds.x, bounds.y, bounds.width, bounds.height);
     this.matter.world.setGravity(0, TUNING.WORLD.GRAVITY_Y);
 
-    const spawn = this.customPrices
-      ? this.buildGeneratedTerrain(this.customPrices, TUNING.TERRAIN.STANDARD, DEFAULT_TERRAIN_EDGE_COLOR)
-      : this.preset
-        ? this.buildPresetTerrain(this.preset)
-        : this.buildTestTrackTerrain();
+    const spawn = this.preset ? this.buildPresetTerrain(this.preset) : this.buildTestTrackTerrain();
 
     this.bike = new Bike(this, spawn.x, spawn.y);
     this.bikeRenderer = new BikeRenderer(this);
@@ -190,7 +198,7 @@ export class PlayScene extends Phaser.Scene {
     return this.buildGeneratedTerrain(prices, params, hexToColor(preset.heroColor));
   }
 
-  /** Shared by presets and imported charts — both are just a price series. */
+  /** Turns a price series into physics bodies, painted terrain, and a safe spawn. */
   private buildGeneratedTerrain(prices: number[], params: TerrainPreset, edgeColor: number): TerrainPoint {
     const points = new TerrainGenerator().generate(prices, params, PRESET_WORLD_WIDTH, PRESET_WORLD_HEIGHT);
 
@@ -237,14 +245,34 @@ export class PlayScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     if (!this.isRespawning && !this.finished) {
-      if (this.cursors.right?.isDown || this.keys.d.isDown || this.touchGas) this.bike.gas();
-      if (this.cursors.left?.isDown || this.keys.a.isDown || this.touchBrake) this.bike.reverse();
+      const gas = Boolean(this.cursors.right?.isDown || this.keys.d.isDown || this.touchGas);
+      const brake = Boolean(this.cursors.left?.isDown || this.keys.a.isDown || this.touchBrake);
+
+      this.offGroundMs = this.groundContacts === 0 ? this.offGroundMs + delta : 0;
+      const airborne = this.offGroundMs >= TUNING.BIKE.AIRBORNE_GRACE_MS;
+
+      // Hill Climb Racing's whole control scheme: two pedals that mean different
+      // things depending on whether you're on the ground. On the ground they
+      // drive and brake; in the air the SAME pedals pitch the bike — gas rotates
+      // back into a flip, brake noses down to save a landing. That's what makes
+      // air time expressive instead of something that just happens to you.
+      if (gas) {
+        this.bike.gas();
+        if (airborne) this.bike.leanBack();
+      }
+      if (brake) {
+        if (airborne) this.bike.leanForward();
+        else this.bike.reverse();
+      }
+
+      // Explicit lean keys stay available on keyboard for finer control.
       if (this.cursors.up?.isDown || this.keys.w.isDown) this.bike.leanBack();
       if (this.cursors.down?.isDown || this.keys.s.isDown) this.bike.leanForward();
 
       this.bike.clampWheelSpeed();
+      this.bike.clampChassisSpin();
 
-      if (this.bike.chassis.position.y > TUNING.WORLD.DEATH_Y) {
+      if (this.bike.chassis.position.y > this.deathY) {
         this.triggerCrash();
       }
 
@@ -306,8 +334,6 @@ export class PlayScene extends Phaser.Scene {
     transitionToScene(this, "ResultsScene", {
       presetId: this.preset?.id,
       difficulty: this.difficulty,
-      customPrices: this.customPrices,
-      customTitle: this.customTitle,
       score,
       isNewBest,
       distancePct,

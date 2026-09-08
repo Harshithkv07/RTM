@@ -21,7 +21,6 @@ export class MenuScene extends Phaser.Scene {
     this.menuUI = new MenuUI(frame, {
       onSelectPreset: (presetId) => transitionToScene(this, "StoryCardScene", { presetId }),
       onOpenSettings: () => this.openSettings(frame),
-      onImportChart: () => transitionToScene(this, "ImportPhotoScene"),
     });
     this.menuUI.mount();
 

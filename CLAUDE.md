@@ -29,9 +29,62 @@ Players ride historical crashes, live daily charts, or upload their own graphs.
 
 ## Current phase
 [Update this each phase — Claude Code checks it]
-Phase: 6 — Photo import (the CV pipeline)
+Phase: 7 (revised) — The ten-map pack
 
-## Phase 6 notes
+## PIVOT — read this before following the build plan
+
+The original plan's later phases were changed on the user's instruction. What
+actually applies now:
+
+1. **Photo import is gone.** Phase 6 shipped a working CV pipeline and import
+   UX; the user then cut the feature. All of it was deleted (ChartExtractor,
+   chartFixtures, imageLoading, ImportUI, ImportPhotoScene and their tests) —
+   it's in git history at the "Phase 6" commit if it's ever wanted back. The
+   product is curated maps, not user-supplied charts.
+2. **Ten curated maps** replace the plan's "5 presets + imports".
+3. **Maps are long.** A map is a year or era of closes stretched over a
+   ~2.5-3.5 minute ride, not the original ~25 seconds.
+4. **The bike is arcade, modelled on Hill Climb Racing** — see "Bike feel"
+   below. The user's words: the reference game "allows easy dynamics of the
+   vehicle and flips and air time", where ours was "heavily controlled by
+   physics".
+5. **Phase 7 as written (live data, Vercel edge functions, KV cache, global
+   leaderboard) is shelved**, not done. It contradicts "10 preset maps for now"
+   and needs backend infrastructure that can't be provisioned or verified from
+   here. Phase 7 became the ten-map pack instead. Phase 8's meta systems were
+   kept but stripped of anything needing a server.
+
+## Bike feel (Hill Climb Racing model)
+
+- **Two controls, two meanings.** On the ground, gas/brake drive and brake. In
+  the air, the SAME inputs pitch the bike — gas rotates back into a flip, brake
+  noses down to save a landing. That dual meaning is the whole scheme; it's what
+  makes air time something you steer rather than something that happens to you.
+- **`AIRBORNE_GRACE_MS`** stops the controls flip-flopping over rough ground.
+  Bouncing drops wheel contact for a frame or two constantly, and without a
+  grace period gas starts spinning the bike while it's effectively still driving.
+- **`MAX_CHASSIS_ANGULAR_VELOCITY`** caps pitch rate. Without it, torque
+  accumulated over a long airtime span the bike 35 times in 25 seconds and it
+  never landed cleanly again.
+- Swipe-to-lean is still wired but largely redundant now; gas/brake cover it.
+
+## Map sizing — the thing that is easy to get wrong
+
+`PRESET_WORLD_WIDTH` (24000) is the ride-length knob. `PRESET_WORLD_HEIGHT`
+(2000) is sized **against the bike, not against the width**. Scaling height with
+width (4500 for a 30000 world) keeps slope angles identical on paper but makes
+every feature 5x larger relative to a bike that didn't grow — descents run 5x
+longer, the bike arrives at each crest far faster, and it spends most of the ride
+launched (measured: 84% airborne, forward progress collapsed to ~5% of the map in
+30 seconds). Height is set so a typical day's move is a bike-sized hill.
+
+Terrain point spacing is now fixed in world pixels (`TARGET_POINT_SPACING_PX`)
+rather than being worldWidth/dataLength, so a 250-point year and a 1000-point era
+produce the same physical bump scale. Texture is specified in world pixels too
+(`TEXTURE_WAVELENGTH_PX` / `TEXTURE_AMP_PX`) for the same reason — an earlier
+attempt at 300px/30px turned every ride into a pinball table.
+
+## Phase 6 notes (feature since removed — kept for the reasoning)
 
 **No OpenCV.js** — prompt 6A specified it; `src/systems/ChartExtractor.ts` is
 plain array math over RGBA pixels instead. Reasoning: seven of the eight named

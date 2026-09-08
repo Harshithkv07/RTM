@@ -6,7 +6,9 @@ import {
   normalize,
   smooth,
   toWorldSpace,
+  resample,
   TerrainGenerator,
+  TARGET_POINT_SPACING_PX,
 } from "./TerrainGenerator";
 
 describe("normalize", () => {
@@ -20,6 +22,38 @@ describe("normalize", () => {
 
   it("returns an empty array for empty input", () => {
     expect(normalize([])).toEqual([]);
+  });
+});
+
+describe("resample", () => {
+  it("stretches a short series to the target count, keeping both endpoints", () => {
+    const out = resample([0, 10], 5);
+    expect(out).toHaveLength(5);
+    expect(out[0]).toBe(0);
+    expect(out[4]).toBe(10);
+    expect(out[2]).toBeCloseTo(5);
+  });
+
+  it("compresses a long series to the target count, keeping both endpoints", () => {
+    const input = Array.from({ length: 100 }, (_, i) => i);
+    const out = resample(input, 11);
+    expect(out).toHaveLength(11);
+    expect(out[0]).toBe(0);
+    expect(out[10]).toBe(99);
+  });
+
+  it("interpolates linearly rather than inventing new extremes", () => {
+    const input = [0, 100, 0];
+    const out = resample(input, 21);
+    expect(Math.max(...out)).toBe(100);
+    expect(Math.min(...out)).toBe(0);
+  });
+
+  it("handles degenerate inputs", () => {
+    expect(resample([], 10)).toEqual([]);
+    expect(resample([7], 3)).toEqual([7, 7, 7]);
+    expect(resample([1, 2, 3], 1)).toEqual([1]);
+    expect(resample([1, 2, 3], 3)).toEqual([1, 2, 3]);
   });
 });
 
@@ -104,19 +138,19 @@ describe("capGradient", () => {
 describe("addTexture", () => {
   it("is a no-op at zero amplitude", () => {
     const values = [0.2, 0.4, 0.6];
-    expect(addTexture(values, 0.5, 0)).toEqual(values);
+    expect(addTexture(values, 1000, 500, 200, 0)).toEqual(values);
   });
 
   it("perturbs flat data so it is no longer perfectly flat", () => {
     const flat = new Array(20).fill(0.5);
-    const textured = addTexture(flat, 0.4, 0.02);
+    const textured = addTexture(flat, 1000, 500, 200, 12);
     const allSame = textured.every((v) => v === textured[0]);
     expect(allSame).toBe(false);
   });
 
   it("is deterministic for the same inputs", () => {
     const values = [0.1, 0.2, 0.3, 0.4];
-    expect(addTexture(values, 0.3, 0.05)).toEqual(addTexture(values, 0.3, 0.05));
+    expect(addTexture(values, 900, 400, 150, 9)).toEqual(addTexture(values, 900, 400, 150, 9));
   });
 });
 
@@ -147,22 +181,53 @@ describe("TerrainGenerator.generate", () => {
     SMOOTH_WINDOW: 3,
     VOLATILITY_FACTOR: 2,
     MAX_SLOPE_DEG: 40,
-    TEXTURE_FREQ: 0.3,
-    TEXTURE_AMP: 0.02,
+    TEXTURE_WAVELENGTH_PX: 300,
+    TEXTURE_AMP_PX: 20,
   };
 
-  it("produces one terrain point per input price, spanning the requested world size", () => {
+  it("spans the requested world size and stays inside it", () => {
     const prices = [10, 12, 11, 15, 20, 18, 25, 22, 30];
     const generator = new TerrainGenerator();
     const points = generator.generate(prices, preset, 1000, 500);
 
-    expect(points).toHaveLength(prices.length);
     expect(points[0].x).toBe(0);
     expect(points[points.length - 1].x).toBe(1000);
     points.forEach((p) => {
       expect(p.y).toBeGreaterThanOrEqual(0);
       expect(p.y).toBeLessThanOrEqual(500);
     });
+  });
+
+  it("sets point density from the world size, not the dataset length", () => {
+    const generator = new TerrainGenerator();
+    const sparse = generator.generate([10, 30, 20, 40], preset, 1800, 500);
+    const dense = generator.generate(
+      Array.from({ length: 900 }, (_, i) => 10 + Math.sin(i / 20) * 20),
+      preset,
+      1800,
+      500
+    );
+
+    // Both land on the same grid: 1800px / 18px spacing.
+    const expected = Math.round(1800 / TARGET_POINT_SPACING_PX);
+    expect(sparse).toHaveLength(expected);
+    expect(dense).toHaveLength(expected);
+
+    const spacing = sparse[1].x - sparse[0].x;
+    expect(spacing).toBeCloseTo(TARGET_POINT_SPACING_PX, 0);
+  });
+
+  it("makes a longer world proportionally longer, not denser", () => {
+    const prices = Array.from({ length: 250 }, (_, i) => 100 + Math.sin(i / 12) * 30);
+    const generator = new TerrainGenerator();
+
+    const short = generator.generate(prices, preset, 6000, 900);
+    const long = generator.generate(prices, preset, 30000, 4500);
+
+    expect(long.length).toBeGreaterThan(short.length * 4);
+    expect(long[long.length - 1].x).toBe(30000);
+    // Spacing is unchanged — the map got longer, the terrain didn't get finer.
+    expect(long[1].x - long[0].x).toBeCloseTo(short[1].x - short[0].x, 0);
   });
 
   it("keeps a flat, boring series rideable (still varies slightly, not literally flat)", () => {

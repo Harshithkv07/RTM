@@ -26,11 +26,36 @@ export const TUNING = {
     // and oscillate under sustained gas without looping — verified riding through
     // the phase-2 test track's rolling hills with zero crashes over an 8+ second
     // hold, versus crashing almost immediately before.
-    MOTOR_TORQUE: 0.5,
-    BRAKE_TORQUE: 0.4,
-    MAX_ANGULAR_VELOCITY: 6,
-    AIR_ROTATION_TORQUE: 0.8,
-    CHASSIS_ANGULAR_DAMPING: 0.05,
+    // Arcade, not simulation — tuned toward Hill Climb Racing: punchy off the
+    // line, and enough air authority that a full flip is a thing you choose to
+    // do in about a second of hang time rather than something you fight.
+    // MOTOR_TORQUE sat at 0.5 while a spawn bug was making the bike look
+    // unstable; with that fixed there's headroom for a real engine again.
+    // 2.4 came out of sweeping torque against a long map: 1.2 cruised at ~110px/s
+    // (a five-minute crawl over 30000px), 2.4 reaches ~320px/s for a ~95 second
+    // run with plenty of air and no loss of control. Speed is traction-limited,
+    // not capped — MAX_ANGULAR_VELOCITY never binds at these values.
+    MOTOR_TORQUE: 2.4,
+    BRAKE_TORQUE: 1.5,
+    MAX_ANGULAR_VELOCITY: 9,
+    AIR_ROTATION_TORQUE: 3,
+    /**
+     * Radians per step. Caps how fast the bike can pitch, so held gas in the air
+     * is a controlled flip (~1.2 rotations/sec) rather than an accelerating
+     * blender — without this, torque accumulated over a long airtime spun the
+     * bike 35 times in 25 seconds and it never landed cleanly again.
+     */
+    MAX_CHASSIS_ANGULAR_VELOCITY: 0.13,
+    /**
+     * How long both wheels must be off the ground before the pedals switch to
+     * air-rotation. Bouncing over rough terrain drops contact for a frame or two
+     * constantly; without this grace period the controls flip-flop mid-bump and
+     * gas starts spinning the bike while it's effectively still driving.
+     */
+    AIRBORNE_GRACE_MS: 120,
+    // Light touch: enough to stop ground wheelies snowballing, low enough that
+    // deliberate flips still spin freely.
+    CHASSIS_ANGULAR_DAMPING: 0.02,
   },
   WORLD: {
     GRAVITY_Y: 1,
@@ -39,29 +64,31 @@ export const TUNING = {
     DEATH_Y: 1200,
   },
   TERRAIN: {
-    // TEXTURE_FREQ is total phase (radians) across the whole series, not per-point -
-    // see the comment on addTexture() in TerrainGenerator.ts. These values assume the
-    // ~6000px world width PlayScene generates preset terrain into.
+    // Texture is in WORLD PIXELS (wavelength + height), so these mean the same
+    // thing no matter how long the map or how many closes the dataset has.
+    // Wavelengths are long on purpose: these are rolling undulations, not chatter.
+    // Short, tall bumps (300px/30px was tried) turn the ride into a pinball —
+    // the bike launches off every crest and forward progress collapses.
     CHILL: {
       SMOOTH_WINDOW: 9,
       VOLATILITY_FACTOR: 1,
       MAX_SLOPE_DEG: 28,
-      TEXTURE_FREQ: 25,
-      TEXTURE_AMP: 0.015,
+      TEXTURE_WAVELENGTH_PX: 1500,
+      TEXTURE_AMP_PX: 14,
     },
     STANDARD: {
       SMOOTH_WINDOW: 5,
       VOLATILITY_FACTOR: 1.8,
       MAX_SLOPE_DEG: 38,
-      TEXTURE_FREQ: 45,
-      TEXTURE_AMP: 0.02,
+      TEXTURE_WAVELENGTH_PX: 840,
+      TEXTURE_AMP_PX: 18,
     },
     VOLATILE: {
       SMOOTH_WINDOW: 3,
       VOLATILITY_FACTOR: 3,
       MAX_SLOPE_DEG: 50,
-      TEXTURE_FREQ: 70,
-      TEXTURE_AMP: 0.03,
+      TEXTURE_WAVELENGTH_PX: 540,
+      TEXTURE_AMP_PX: 27,
     },
   },
   SCORING: {

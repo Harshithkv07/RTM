@@ -7,9 +7,21 @@ export interface TerrainPreset {
   SMOOTH_WINDOW: number;
   VOLATILITY_FACTOR: number;
   MAX_SLOPE_DEG: number;
-  TEXTURE_FREQ: number;
-  TEXTURE_AMP: number;
+  /** Bump spacing in world pixels. Resolution-independent, unlike a raw phase. */
+  TEXTURE_WAVELENGTH_PX: number;
+  /** Bump height in world pixels. */
+  TEXTURE_AMP_PX: number;
 }
+
+/**
+ * Terrain point spacing in world pixels. Fixed so a 250-point year of daily
+ * closes and a 1000-point one produce the same physical bump scale — before
+ * this, point spacing was worldWidth/dataLength, so sparse data made coarse
+ * faceted terrain and dense data made needle-fine terrain.
+ * Kept comfortably under the bike's wheel diameter so wheels roll rather than
+ * catch on segment corners.
+ */
+export const TARGET_POINT_SPACING_PX = 18;
 
 function degToRad(deg: number): number {
   return (deg * Math.PI) / 180;
@@ -22,6 +34,24 @@ export function normalize(prices: number[]): number[] {
   const range = max - min;
   if (range === 0) return prices.map(() => 0.5);
   return prices.map((p) => (p - min) / range);
+}
+
+/** Linear resample to a fixed point count, so terrain density is set by the world, not the dataset. */
+export function resample(values: number[], targetCount: number): number[] {
+  if (values.length === 0 || targetCount <= 0) return [];
+  if (values.length === 1) return new Array(targetCount).fill(values[0]);
+  if (targetCount === 1) return [values[0]];
+  if (targetCount === values.length) return values.slice();
+
+  const last = values.length - 1;
+  const out: number[] = [];
+  for (let i = 0; i < targetCount; i++) {
+    const t = (i / (targetCount - 1)) * last;
+    const i0 = Math.floor(t);
+    const i1 = Math.min(last, i0 + 1);
+    out.push(values[i0] + (values[i1] - values[i0]) * (t - i0));
+  }
+  return out;
 }
 
 export function smooth(values: number[], windowSize: number): number[] {
@@ -85,19 +115,30 @@ export function capGradient(
   return smooth(clamped, easeWindow);
 }
 
-// `frequency` is the total phase span (in radians) across the WHOLE series,
-// not per-point — so a dense 1000-point dataset and a sparse 30-point one get
-// the same physical bump wavelength once scaled to world space. Scaling phase
-// by raw index instead (`i * frequency`) was the original approach, but it
-// makes bump wavelength inversely proportional to point count: dense presets
-// (782+ points) got sub-10px wavelength noise, i.e. a sawtooth steeper than
-// any bike could ride. Caught by riding the 1929-crash preset and finding
-// adjacent 8px-apart ground segments swinging between -51° and +52°.
-export function addTexture(values: number[], frequency: number, amplitude: number): number[] {
-  if (amplitude === 0) return values.slice();
+/**
+ * Adds rolling bumps so flat stretches still have something to ride.
+ *
+ * Wavelength and amplitude are given in WORLD PIXELS and converted here, so
+ * they mean the same thing whatever the dataset length or world size. Earlier
+ * versions phased by raw point index, which made bump wavelength inversely
+ * proportional to point count — dense presets got sub-10px sawtooth no bike
+ * could ride (adjacent ground segments swinging -51° to +52°).
+ */
+export function addTexture(
+  values: number[],
+  worldWidth: number,
+  worldHeight: number,
+  wavelengthPx: number,
+  amplitudePx: number
+): number[] {
+  if (amplitudePx === 0 || wavelengthPx <= 0 || worldHeight <= 0) return values.slice();
+
+  const amplitude = amplitudePx / worldHeight;
+  const totalPhase = (2 * Math.PI * worldWidth) / wavelengthPx;
   const denom = Math.max(1, values.length - 1);
+
   return values.map((v, i) => {
-    const t = (i / denom) * frequency;
+    const t = (i / denom) * totalPhase;
     const noise = Math.sin(t) * 0.5 + Math.sin(t * 2.7 + 1.3) * 0.3 + Math.sin(t * 5.1 + 2.7) * 0.2;
     return v + noise * amplitude;
   });
@@ -121,12 +162,23 @@ const GRADIENT_EASE_WINDOW = 5;
 export class TerrainGenerator {
   generate(prices: number[], preset: TerrainPreset, worldWidth: number, worldHeight: number): TerrainPoint[] {
     const normalized = normalize(prices);
-    const smoothed = smooth(normalized, preset.SMOOTH_WINDOW);
+    // Resample first so every later stage (smoothing window, texture, slope cap)
+    // works at a point density set by the world, not by how many closes the
+    // dataset happened to have.
+    const targetCount = Math.max(2, Math.round(worldWidth / TARGET_POINT_SPACING_PX));
+    const resampled = resample(normalized, targetCount);
+    const smoothed = smooth(resampled, preset.SMOOTH_WINDOW);
     const amplified = amplifyVolatility(smoothed, preset.VOLATILITY_FACTOR);
     // Texture runs BEFORE the gradient cap (not after, as originally written) so the
     // cap's job — "nothing here exceeds a rideable slope" — actually holds for the
     // final output, instead of being undermined by noise layered on afterward.
-    const textured = addTexture(amplified, preset.TEXTURE_FREQ, preset.TEXTURE_AMP);
+    const textured = addTexture(
+      amplified,
+      worldWidth,
+      worldHeight,
+      preset.TEXTURE_WAVELENGTH_PX,
+      preset.TEXTURE_AMP_PX
+    );
     const capped = capGradient(textured, preset.MAX_SLOPE_DEG, worldWidth, worldHeight, GRADIENT_EASE_WINDOW);
     return toWorldSpace(capped, worldWidth, worldHeight);
   }

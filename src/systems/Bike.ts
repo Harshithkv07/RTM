@@ -126,6 +126,14 @@ export class Bike {
     }
   }
 
+  /** Keeps pitch rate arcade-controllable instead of letting torque accumulate without limit. */
+  clampChassisSpin(): void {
+    const max = TUNING.BIKE.MAX_CHASSIS_ANGULAR_VELOCITY;
+    if (Math.abs(this.chassis.angularVelocity) > max) {
+      Body.setAngularVelocity(this.chassis, Math.sign(this.chassis.angularVelocity) * max);
+    }
+  }
+
   respawn(): void {
     const cfg = TUNING.BIKE;
 

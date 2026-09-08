@@ -4,7 +4,6 @@ import { getBestScoreForPreset } from "../lib/storage";
 export interface MenuCallbacks {
   onSelectPreset: (presetId: string) => void;
   onOpenSettings: () => void;
-  onImportChart: () => void;
 }
 
 export class MenuUI {
@@ -58,15 +57,6 @@ export class MenuUI {
       const svg = tile.querySelector<SVGSVGElement>("svg");
       if (svg) void this.loadPreviewCurve(preset.dataFile, svg);
     }
-
-    const importTile = document.createElement("button");
-    importTile.className = "menu-import-tile";
-    importTile.innerHTML = `
-      <span class="menu-import-title">Ride your own chart</span>
-      <span class="menu-import-hint">Photograph or import any chart — or trace one by hand</span>
-    `;
-    importTile.addEventListener("click", () => this.callbacks.onImportChart());
-    grid.appendChild(importTile);
 
     root.appendChild(grid);
     this.frame.appendChild(root);
