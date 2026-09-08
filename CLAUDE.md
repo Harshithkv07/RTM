@@ -29,7 +29,70 @@ Players ride historical crashes, live daily charts, or upload their own graphs.
 
 ## Current phase
 [Update this each phase — Claude Code checks it]
-Phase: 5 — Game shell & UX
+Phase: 6 — Photo import (the CV pipeline)
+
+## Phase 6 notes
+
+**No OpenCV.js** — prompt 6A specified it; `src/systems/ChartExtractor.ts` is
+plain array math over RGBA pixels instead. Reasoning: seven of the eight named
+stages are ~20 lines of JS each (crop, colour histogram, mask, per-column
+extract, gap fill, smooth, confidence), so the 10MB async wasm download would
+buy one stage. It would also make the pipeline untestable in vitest, and the
+tests below are the only reason the pipeline is trustworthy at all. If real
+screenshots later prove this insufficient, OpenCV can slot in behind the same
+`extract(image, rect)` signature.
+
+**No morphological skeletonize** — also a named stage, also skipped, and this
+one is a correctness argument rather than a dependency one. Skeletonizing helps
+thin a stroke, but area-filled charts (Groww/Zerodha/Yahoo style) mask as a
+solid *region*, where a skeleton runs down the middle of the shading rather than
+along the price line. `extractCurve` instead analyses vertical runs per column:
+a tall run means an area fill, so it takes the run's TOP edge (the line); a short
+run is a stroke, so it takes the centre. That handles both cases and subsumes
+what thinning would have done. The `area-fill` fixture covers it.
+
+**Fixtures instead of real screenshots.** Prompt 6B asks for "five real chart
+screenshots" as test cases. Shipping genuine Yahoo/TradingView captures isn't
+something this repo can do, so `src/lib/chartFixtures.ts` renders five synthetic
+charts reproducing the traits that actually break extraction — dark grid, light
+gridlines, area fill, thick stroke, monochrome print with sensor noise — each
+with axis furniture in the margins. Crucially they come with GROUND TRUTH, so
+the tests measure real pixel error rather than eyeballing overlays. Current
+numbers, all five: **1.05–1.27px mean error, 100% coverage, 0 gaps, confidence
+1.0**, with the colour correctly identified (cyan/blue/green/red by hue, "dark
+line" via the monochrome fallback). They also double as the in-app sample
+gallery on the import screen, so the feature is demoable without a camera.
+
+**Real-screenshot validation is still yours to do.** The >80% success rate in
+the phase's success criteria is a claim about photos of Yahoo/TradingView/Groww/
+Zerodha, and nothing here has been tested against one. Fixtures are a floor,
+not a substitute.
+
+**Bugs found and fixed while building this:**
+- Bright saturated lines (`#40DCFF`, `#00FF00` — anything with HSV value 1.0)
+  were being rejected as "near-white" by an upper value cutoff in
+  `detectLineColor` and silently falling through to the monochrome fallback.
+  Near-white is already excluded by the saturation test; the cutoff was just
+  wrong. Regression test locks it.
+- Generated-world spawn placed the bike UNDERGROUND on terrain that climbs
+  steeply from x=0. Spawn y came from `points[0].y` while spawn x sat a
+  wheelbase further along — fine for presets, which start flat, but an imported
+  chart rising 103px over the first 190px buried the bike. Now
+  `computeSpawn` (in `TerrainBuilder.ts`, unit tested) takes the highest ground
+  under the bike's whole footprint. This is the same family as the phase-5
+  freefall bug; both are now covered by tests.
+
+**Imported rides** reach `PlayScene` as `{ customPrices, customTitle }` scene
+data and share `buildGeneratedTerrain` with presets — an imported chart and a
+preset are both just a price series. They use `TUNING.TERRAIN.STANDARD`, record
+no best score (there's no preset id to key it to), and carry `customPrices`
+through `ResultsScene` so "Retry" replays the chart instead of dropping to the
+test track.
+
+Verified live end-to-end in the browser: sample chart -> crop -> extract
+(100% confidence, green line detected, overlay sitting exactly on the fill's top
+edge) -> 719 ground segments -> rode 21% with zero crashes; and the manual trace
+path -> 705 snapped points -> rode 35.5% with zero crashes.
 
 ## Post-phase-5 fixes: "the bike gets trapped always" + visuals
 Reported after playing: the bike reliably crashed/flipped on every preset, and

@@ -8,6 +8,8 @@ import { transitionToScene } from "../ui/sceneTransition";
 interface ResultsSceneData extends ResultsData {
   presetId?: string;
   difficulty?: DifficultyName;
+  /** Carried through so "Retry" can replay an imported chart, not drop to the test track. */
+  customPrices?: number[];
 }
 
 export class ResultsScene extends Phaser.Scene {
@@ -36,6 +38,8 @@ export class ResultsScene extends Phaser.Scene {
         transitionToScene(this, "PlayScene", {
           presetId: this.rideData.presetId,
           difficulty: this.rideData.difficulty,
+          customPrices: this.rideData.customPrices,
+          customTitle: this.rideData.customTitle,
         }),
       onTryAnother: () => transitionToScene(this, "MenuScene"),
       onShare: () => this.share(preset),
@@ -46,8 +50,9 @@ export class ResultsScene extends Phaser.Scene {
   }
 
   private share(preset: Preset | undefined): void {
-    const text = preset
-      ? `I rode ${preset.title} on Ride the Markets — score ${this.rideData.score}. Beat me.`
+    const ridden = preset?.title ?? this.rideData.customTitle;
+    const text = ridden
+      ? `I rode ${ridden} on Ride the Markets — score ${this.rideData.score}. Beat me.`
       : `I scored ${this.rideData.score} on Ride the Markets. Beat me.`;
 
     if (navigator.share) {

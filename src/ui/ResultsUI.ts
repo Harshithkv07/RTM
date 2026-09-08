@@ -6,6 +6,8 @@ export interface ResultsData {
   distancePct: number;
   timeMs: number;
   crashes: number;
+  /** Headline for rides that aren't a preset (e.g. an imported chart). */
+  customTitle?: string;
 }
 
 export interface ResultsCallbacks {
@@ -39,7 +41,7 @@ export class ResultsUI {
     const seconds = (this.data.timeMs / 1000).toFixed(1);
 
     screen.innerHTML = `
-      <p class="results-headline">${this.preset ? this.preset.title : "Ride complete"}</p>
+      <p class="results-headline">${this.preset?.title ?? this.data.customTitle ?? "Ride complete"}</p>
       <p class="results-score">${this.data.score}</p>
       <p class="results-best">${this.data.isNewBest ? "New best!" : "Ride score"}</p>
       <div class="results-stats">

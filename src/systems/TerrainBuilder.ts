@@ -1,6 +1,42 @@
 import type Phaser from "phaser";
 import type { TrackPoint } from "../config/testTrack";
 
+export interface SpawnGeometry {
+  wheelbase: number;
+  wheelRadius: number;
+  /** How far past the terrain's start to place the bike, beyond a full wheelbase. */
+  startMargin: number;
+  /** How high above the ground to drop the bike in from. */
+  clearance: number;
+}
+
+/**
+ * Where to drop the bike in at the start of a generated world.
+ *
+ * X needs a full wheelbase of margin past the terrain's first point: generated
+ * terrain begins at x=0, so a spawn any closer leaves the REAR wheel (at
+ * spawnX - wheelbase/2) hanging past the edge in freefall.
+ *
+ * Y must come from the terrain under the WHOLE bike, not from points[0]. Reading
+ * points[0].y assumes the terrain is flat from x=0 to the spawn point; terrain
+ * that climbs steeply out of the gate (an imported chart that rose 103px over the
+ * first 190px, in the case that caught this) then spawns the bike underground.
+ */
+export function computeSpawn(points: TrackPoint[], geometry: SpawnGeometry): TrackPoint {
+  const first = points[0];
+  const x = first.x + geometry.wheelbase + geometry.startMargin;
+  const from = x - geometry.wheelbase / 2 - geometry.wheelRadius;
+  const to = x + geometry.wheelbase / 2 + geometry.wheelRadius;
+
+  // Smallest y == highest ground the bike spans, so neither wheel starts buried.
+  let highest = first.y;
+  for (const p of points) {
+    if (p.x >= from && p.x <= to) highest = Math.min(highest, p.y);
+  }
+
+  return { x, y: highest - geometry.clearance };
+}
+
 // Terrain is a CHAIN of separate rigid rectangles, one per point-to-point segment,
 // not one continuous polygon. Where adjacent segments meet at different angles,
 // thin rectangles leave a real physical notch at the seam — a resting or slow

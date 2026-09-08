@@ -3,9 +3,9 @@ import { TUNING } from "../config/tuning";
 import { TEST_TRACK_SEGMENTS, GROUND_Y } from "../config/testTrack";
 import { Bike } from "../systems/Bike";
 import { BikeRenderer } from "../systems/BikeRenderer";
-import { buildTerrainFromSegments } from "../systems/TerrainBuilder";
+import { buildTerrainFromSegments, computeSpawn } from "../systems/TerrainBuilder";
 import { drawTerrain } from "../systems/TerrainRenderer";
-import { TerrainGenerator, type TerrainPoint } from "../systems/TerrainGenerator";
+import { TerrainGenerator, type TerrainPoint, type TerrainPreset } from "../systems/TerrainGenerator";
 import { PRESETS, resolveTerrainParams, type DifficultyName, type Preset } from "../data/presets";
 import { computeScore } from "../systems/Scoring";
 import { HapticPatterns, vibrate } from "../systems/Haptics";
@@ -33,6 +33,9 @@ interface PriceDataFile {
 interface PlaySceneData {
   presetId?: string;
   difficulty?: DifficultyName;
+  /** A chart imported/traced by the player (phase 6), ridden instead of a preset. */
+  customPrices?: number[];
+  customTitle?: string;
 }
 
 export class PlayScene extends Phaser.Scene {
@@ -49,6 +52,8 @@ export class PlayScene extends Phaser.Scene {
   private readonly followTarget = { x: 0, y: 0 };
   private preset: Preset | undefined;
   private difficulty: DifficultyName | undefined;
+  private customPrices: number[] | undefined;
+  private customTitle: string | undefined;
   private terrainWidth = 0;
 
   private hud!: HUD;
@@ -75,7 +80,11 @@ export class PlayScene extends Phaser.Scene {
       | DifficultyName
       | undefined;
 
-    this.preset = presetId ? PRESETS.find((p) => p.id === presetId) : undefined;
+    this.customPrices = data?.customPrices;
+    this.customTitle = data?.customTitle;
+
+    // An imported chart takes precedence — it's what the player just built.
+    this.preset = this.customPrices ? undefined : presetId ? PRESETS.find((p) => p.id === presetId) : undefined;
     this.difficulty = this.preset ? (difficultyParam ?? this.preset.recommendedDifficulty) : undefined;
 
     this.crashCount = 0;
@@ -97,14 +106,19 @@ export class PlayScene extends Phaser.Scene {
   }
 
   create(): void {
-    const bounds = this.preset
+    const generatedWorld = Boolean(this.preset || this.customPrices);
+    const bounds = generatedWorld
       ? { x: -200, y: -2000, width: PRESET_WORLD_WIDTH + 400, height: 4000 }
       : WORLD_BOUNDS;
 
     this.matter.world.setBounds(bounds.x, bounds.y, bounds.width, bounds.height);
     this.matter.world.setGravity(0, TUNING.WORLD.GRAVITY_Y);
 
-    const spawn = this.preset ? this.buildPresetTerrain(this.preset) : this.buildTestTrackTerrain();
+    const spawn = this.customPrices
+      ? this.buildGeneratedTerrain(this.customPrices, TUNING.TERRAIN.STANDARD, DEFAULT_TERRAIN_EDGE_COLOR)
+      : this.preset
+        ? this.buildPresetTerrain(this.preset)
+        : this.buildTestTrackTerrain();
 
     this.bike = new Bike(this, spawn.x, spawn.y);
     this.bikeRenderer = new BikeRenderer(this);
@@ -173,22 +187,27 @@ export class PlayScene extends Phaser.Scene {
     const file = this.cache.json.get("presetData") as PriceDataFile;
     const prices = file.data.map((p) => p.price);
     const params = resolveTerrainParams(preset, this.difficulty);
+    return this.buildGeneratedTerrain(prices, params, hexToColor(preset.heroColor));
+  }
+
+  /** Shared by presets and imported charts — both are just a price series. */
+  private buildGeneratedTerrain(prices: number[], params: TerrainPreset, edgeColor: number): TerrainPoint {
     const points = new TerrainGenerator().generate(prices, params, PRESET_WORLD_WIDTH, PRESET_WORLD_HEIGHT);
 
     buildTerrainFromSegments(this.matter, [points]);
     drawTerrain(this, [points], {
       fillColor: TERRAIN_FILL_COLOR,
-      edgeColor: hexToColor(preset.heroColor),
+      edgeColor,
       floorY: PRESET_WORLD_HEIGHT + 400,
     });
     this.terrainWidth = PRESET_WORLD_WIDTH;
 
-    // Spawn far enough past the terrain's start that the REAR wheel (which sits at
-    // spawnX - WHEELBASE/2) still lands on solid ground, not past x=0 into empty
-    // space. Missing this margin put the rear wheel in genuine freefall from frame
-    // one — it read as a runaway wheelie/crash on every preset (terrain starts at
-    // x=0; the test track wasn't affected because its spawn already had margin).
-    return { x: points[0].x + TUNING.BIKE.WHEELBASE + 40, y: points[0].y - 80 };
+    return computeSpawn(points, {
+      wheelbase: TUNING.BIKE.WHEELBASE,
+      wheelRadius: TUNING.BIKE.WHEEL_RADIUS,
+      startMargin: 40,
+      clearance: 80,
+    });
   }
 
   private setupTouchControls(): void {
@@ -287,6 +306,8 @@ export class PlayScene extends Phaser.Scene {
     transitionToScene(this, "ResultsScene", {
       presetId: this.preset?.id,
       difficulty: this.difficulty,
+      customPrices: this.customPrices,
+      customTitle: this.customTitle,
       score,
       isNewBest,
       distancePct,
