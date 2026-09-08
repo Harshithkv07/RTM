@@ -29,7 +29,7 @@ const config: Phaser.Types.Core.GameConfig = {
     default: "matter",
     matter: {
       gravity: { x: 0, y: TUNING.WORLD.GRAVITY_Y },
-      debug: true,
+      debug: false,
     },
   },
   scene: resolveScenes(),

@@ -2,7 +2,9 @@ import Phaser from "phaser";
 import { TUNING } from "../config/tuning";
 import { TEST_TRACK_SEGMENTS, GROUND_Y } from "../config/testTrack";
 import { Bike } from "../systems/Bike";
+import { BikeRenderer } from "../systems/BikeRenderer";
 import { buildTerrainFromSegments } from "../systems/TerrainBuilder";
+import { drawTerrain } from "../systems/TerrainRenderer";
 import { TerrainGenerator, type TerrainPoint } from "../systems/TerrainGenerator";
 import { PRESETS, resolveTerrainParams, type DifficultyName, type Preset } from "../data/presets";
 import { computeScore } from "../systems/Scoring";
@@ -17,6 +19,12 @@ const PRESET_WORLD_WIDTH = 6000;
 const PRESET_WORLD_HEIGHT = 900;
 const SWIPE_THRESHOLD = 40;
 const WHEEL_LABELS = new Set(["wheelRear", "wheelFront"]);
+const TERRAIN_FILL_COLOR = 0x161b2e;
+const DEFAULT_TERRAIN_EDGE_COLOR = 0x4fd1ff;
+
+function hexToColor(hex: string): number {
+  return parseInt(hex.replace("#", ""), 16);
+}
 
 interface PriceDataFile {
   data: { price: number }[];
@@ -44,6 +52,7 @@ export class PlayScene extends Phaser.Scene {
   private terrainWidth = 0;
 
   private hud!: HUD;
+  private bikeRenderer!: BikeRenderer;
   private crashCount = 0;
   private airborneMs = 0;
   private groundContacts = 0;
@@ -98,6 +107,7 @@ export class PlayScene extends Phaser.Scene {
     const spawn = this.preset ? this.buildPresetTerrain(this.preset) : this.buildTestTrackTerrain();
 
     this.bike = new Bike(this, spawn.x, spawn.y);
+    this.bikeRenderer = new BikeRenderer(this);
 
     this.cursors = this.input.keyboard!.createCursorKeys();
     const rawKeys = this.input.keyboard!.addKeys("W,A,S,D") as Record<
@@ -141,11 +151,19 @@ export class PlayScene extends Phaser.Scene {
 
     this.rideStartTime = this.time.now;
 
-    this.events.once("shutdown", () => this.hud.destroy());
+    this.events.once("shutdown", () => {
+      this.hud.destroy();
+      this.bikeRenderer.destroy();
+    });
   }
 
   private buildTestTrackTerrain(): TerrainPoint {
     buildTerrainFromSegments(this.matter, TEST_TRACK_SEGMENTS);
+    drawTerrain(this, TEST_TRACK_SEGMENTS, {
+      fillColor: TERRAIN_FILL_COLOR,
+      edgeColor: DEFAULT_TERRAIN_EDGE_COLOR,
+      floorY: GROUND_Y + 600,
+    });
     const lastSegment = TEST_TRACK_SEGMENTS[TEST_TRACK_SEGMENTS.length - 1];
     this.terrainWidth = lastSegment[lastSegment.length - 1].x;
     return { x: 150, y: GROUND_Y - 80 };
@@ -158,9 +176,19 @@ export class PlayScene extends Phaser.Scene {
     const points = new TerrainGenerator().generate(prices, params, PRESET_WORLD_WIDTH, PRESET_WORLD_HEIGHT);
 
     buildTerrainFromSegments(this.matter, [points]);
+    drawTerrain(this, [points], {
+      fillColor: TERRAIN_FILL_COLOR,
+      edgeColor: hexToColor(preset.heroColor),
+      floorY: PRESET_WORLD_HEIGHT + 400,
+    });
     this.terrainWidth = PRESET_WORLD_WIDTH;
 
-    return { x: points[0].x + 60, y: points[0].y - 80 };
+    // Spawn far enough past the terrain's start that the REAR wheel (which sits at
+    // spawnX - WHEELBASE/2) still lands on solid ground, not past x=0 into empty
+    // space. Missing this margin put the rear wheel in genuine freefall from frame
+    // one — it read as a runaway wheelie/crash on every preset (terrain starts at
+    // x=0; the test track wasn't affected because its spawn already had margin).
+    return { x: points[0].x + TUNING.BIKE.WHEELBASE + 40, y: points[0].y - 80 };
   }
 
   private setupTouchControls(): void {
@@ -223,6 +251,8 @@ export class PlayScene extends Phaser.Scene {
     const speedKmh = Math.abs(vx) * TUNING.HUD.SPEED_DISPLAY_SCALE;
     const distancePct = this.terrainWidth > 0 ? this.maxDistanceX / this.terrainWidth : 0;
     this.hud.update(speedKmh, distancePct);
+
+    this.bikeRenderer.draw(this.bike);
   }
 
   private triggerCrash(): void {

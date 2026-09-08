@@ -57,6 +57,7 @@ export class Bike {
     const chassis = Body.create({ label: "bike" }) as unknown as MatterJS.BodyType;
     Body.setParts(chassis, [chassisPart, torsoPart, headPart]);
     Body.setMass(chassis, cfg.CHASSIS_MASS);
+    chassis.frictionAir = cfg.CHASSIS_ANGULAR_DAMPING;
 
     const wheelRear = Bodies.circle(x - cfg.WHEELBASE / 2, y + this.wheelOffsetY, cfg.WHEEL_RADIUS, {
       label: "wheelRear",

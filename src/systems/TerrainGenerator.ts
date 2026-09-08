@@ -85,10 +85,19 @@ export function capGradient(
   return smooth(clamped, easeWindow);
 }
 
+// `frequency` is the total phase span (in radians) across the WHOLE series,
+// not per-point — so a dense 1000-point dataset and a sparse 30-point one get
+// the same physical bump wavelength once scaled to world space. Scaling phase
+// by raw index instead (`i * frequency`) was the original approach, but it
+// makes bump wavelength inversely proportional to point count: dense presets
+// (782+ points) got sub-10px wavelength noise, i.e. a sawtooth steeper than
+// any bike could ride. Caught by riding the 1929-crash preset and finding
+// adjacent 8px-apart ground segments swinging between -51° and +52°.
 export function addTexture(values: number[], frequency: number, amplitude: number): number[] {
   if (amplitude === 0) return values.slice();
+  const denom = Math.max(1, values.length - 1);
   return values.map((v, i) => {
-    const t = i * frequency;
+    const t = (i / denom) * frequency;
     const noise = Math.sin(t) * 0.5 + Math.sin(t * 2.7 + 1.3) * 0.3 + Math.sin(t * 5.1 + 2.7) * 0.2;
     return v + noise * amplitude;
   });
@@ -114,8 +123,11 @@ export class TerrainGenerator {
     const normalized = normalize(prices);
     const smoothed = smooth(normalized, preset.SMOOTH_WINDOW);
     const amplified = amplifyVolatility(smoothed, preset.VOLATILITY_FACTOR);
-    const capped = capGradient(amplified, preset.MAX_SLOPE_DEG, worldWidth, worldHeight, GRADIENT_EASE_WINDOW);
-    const textured = addTexture(capped, preset.TEXTURE_FREQ, preset.TEXTURE_AMP);
-    return toWorldSpace(textured, worldWidth, worldHeight);
+    // Texture runs BEFORE the gradient cap (not after, as originally written) so the
+    // cap's job — "nothing here exceeds a rideable slope" — actually holds for the
+    // final output, instead of being undermined by noise layered on afterward.
+    const textured = addTexture(amplified, preset.TEXTURE_FREQ, preset.TEXTURE_AMP);
+    const capped = capGradient(textured, preset.MAX_SLOPE_DEG, worldWidth, worldHeight, GRADIENT_EASE_WINDOW);
+    return toWorldSpace(capped, worldWidth, worldHeight);
   }
 }

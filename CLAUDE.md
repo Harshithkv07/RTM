@@ -31,6 +31,61 @@ Players ride historical crashes, live daily charts, or upload their own graphs.
 [Update this each phase — Claude Code checks it]
 Phase: 5 — Game shell & UX
 
+## Post-phase-5 fixes: "the bike gets trapped always" + visuals
+Reported after playing: the bike reliably crashed/flipped on every preset, and
+the raw Matter debug wireframe was never meant to be the shipped look. Root-caused
+by riding presets directly rather than guessing at tuning values.
+
+**Bug 1 — terrain texture didn't scale with point density.** `addTexture` phased
+noise by raw array index (`i * frequency`), so denser presets (1929-crash: 782
+points) packed the same visual wavelength into far less world-space than sparse
+ones (GameStop: 35 points) — adjacent 8px-apart ground segments swung between
+-51° and +52°, physically unrideable. Fixed by phasing off normalized index
+(`i/(n-1) * frequency`) instead, so wavelength is independent of point count;
+`TEXTURE_FREQ` in `TUNING.TERRAIN` now means total phase across the whole
+series, not per-point (values rescaled accordingly — see `TerrainGenerator.ts`).
+Also reordered the pipeline to apply texture BEFORE the slope cap (was after),
+so the cap's "nothing exceeds a rideable slope" guarantee actually holds on the
+final output instead of being undermined by texture layered on afterward.
+
+**Bug 2 (the real "always trapped" cause) — preset spawn had no wheelbase
+clearance.** Preset terrain starts at x=0, but spawn was `points[0].x + 60`,
+putting the REAR wheel (`spawnX - WHEELBASE/2`) at roughly **x = -15** — before
+the terrain begins. The rear wheel was in genuine freefall from frame one on
+every preset (confirmed by resting the bike with zero input and watching the
+rear wheel's y climb ~30px in 10 physics steps while the mount-to-wheel distance
+stayed exactly at the suspension's rest length — the constraint was fine, there
+was just no ground under it). This read as an immediate uncontrollable backward
+wheelie/flip on every single preset, while the phase-2 test track was unaffected
+(its spawn already had margin). Fixed in `PlayScene.buildPresetTerrain`: spawn
+is now `points[0].x + WHEELBASE + 40`.
+
+**Also retuned while investigating** (before finding bug 2, so possibly more
+conservative than strictly necessary — worth revisiting): MOTOR_TORQUE 1.4→0.5,
+BRAKE_TORQUE 1→0.4, AIR_ROTATION_TORQUE 1.8→0.8, plus a new
+`CHASSIS_ANGULAR_DAMPING` (0.05, applied as the chassis body's `frictionAir` in
+`Bike.ts`) — real motorcycles have far more rotational damping than a bare
+Matter compound body models, and this reduces (doesn't eliminate) wheelie
+tendency under sustained gas. With bug 2 fixed, verified riding the 1929-crash
+preset (STANDARD) hands-off-except-gas for 73% of the terrain — including its
+steep downhill "crash" section, ridden stably at ~37° — with zero crashes. Got
+stuck once on a section sloped at exactly the difficulty's own MAX_SLOPE_DEG
+cap (38°) — confirmed NOT a torque issue (1.0 torque got equally stuck at the
+identical spot) — that's a genuinely steep wall needing a running start, not a
+bug. Also verified GameStop (35 points, sparse) rides cleanly.
+
+**Visuals**: Matter's debug wireframe is off (`debug: false`) — replaced with
+`src/systems/BikeRenderer.ts` (procedurally drawn each frame from the physics
+bodies' real positions/angles: spoked wheels, suspension struts from the actual
+constraint mount points, an orange chassis bar, dark torso, and a head with a
+visor stripe) and `src/systems/TerrainRenderer.ts` (terrain drawn once as a
+filled shape down to a floor line, with the top edge stroked in the current
+preset's `heroColor` for a bit of per-preset identity — falls back to a fixed
+cyan for the phase-2 test track, which has no preset). Suspension struts are
+visually subtle by design/limitation — the rest length is short enough that the
+wheel and chassis fills cover most of each strut; only a small stub shows. This
+is a first pass at "not the debug wireframe," not a final art style.
+
 ## Phase 5 notes
 - Menu/StoryCard/HUD/Results/Settings are DOM overlays (per this file's own
   "DOM overlays over canvas" note), not Phaser GameObjects — `#ui-frame` in
