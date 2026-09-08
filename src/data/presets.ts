@@ -18,8 +18,8 @@ export interface Preset {
   terrainOverrides?: TerrainOverrides;
 }
 
-export function resolveTerrainParams(preset: Preset): TerrainPreset {
-  return { ...TUNING.TERRAIN[preset.recommendedDifficulty], ...preset.terrainOverrides };
+export function resolveTerrainParams(preset: Preset, difficulty?: DifficultyName): TerrainPreset {
+  return { ...TUNING.TERRAIN[difficulty ?? preset.recommendedDifficulty], ...preset.terrainOverrides };
 }
 
 export const PRESETS: Preset[] = [

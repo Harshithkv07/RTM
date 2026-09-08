@@ -44,4 +44,13 @@ describe("resolveTerrainParams", () => {
     const resolved = resolveTerrainParams(preset);
     expect(resolved.VOLATILITY_FACTOR).toBeGreaterThan(TUNING.TERRAIN.VOLATILE.VOLATILITY_FACTOR);
   });
+
+  it("uses an explicit difficulty override instead of the preset's recommended one", () => {
+    const preset = PRESETS.find((p) => p.id === "dotcom-bubble")!;
+    const resolved = resolveTerrainParams(preset, "CHILL");
+    expect(resolved.SMOOTH_WINDOW).toBe(TUNING.TERRAIN.CHILL.SMOOTH_WINDOW);
+    expect(resolved.VOLATILITY_FACTOR).toBe(TUNING.TERRAIN.CHILL.VOLATILITY_FACTOR);
+    // The preset's own override still wins over the swapped-in base difficulty.
+    expect(resolved.MAX_SLOPE_DEG).toBe(preset.terrainOverrides?.MAX_SLOPE_DEG);
+  });
 });

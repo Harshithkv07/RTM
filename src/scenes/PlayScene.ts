@@ -4,14 +4,27 @@ import { TEST_TRACK_SEGMENTS, GROUND_Y } from "../config/testTrack";
 import { Bike } from "../systems/Bike";
 import { buildTerrainFromSegments } from "../systems/TerrainBuilder";
 import { TerrainGenerator, type TerrainPoint } from "../systems/TerrainGenerator";
-import { PRESETS, resolveTerrainParams, type Preset } from "../data/presets";
+import { PRESETS, resolveTerrainParams, type DifficultyName, type Preset } from "../data/presets";
+import { computeScore } from "../systems/Scoring";
+import { HapticPatterns, vibrate } from "../systems/Haptics";
+import { addToTotals, recordScore } from "../lib/storage";
+import { getUIFrame } from "../ui/uiRoot";
+import { HUD } from "../ui/HUD";
+import { transitionToScene } from "../ui/sceneTransition";
 
 const WORLD_BOUNDS = { x: -200, y: -2000, width: 5800, height: 4000 };
 const PRESET_WORLD_WIDTH = 6000;
 const PRESET_WORLD_HEIGHT = 900;
+const SWIPE_THRESHOLD = 40;
+const WHEEL_LABELS = new Set(["wheelRear", "wheelFront"]);
 
 interface PriceDataFile {
   data: { price: number }[];
+}
+
+interface PlaySceneData {
+  presetId?: string;
+  difficulty?: DifficultyName;
 }
 
 export class PlayScene extends Phaser.Scene {
@@ -23,18 +36,49 @@ export class PlayScene extends Phaser.Scene {
     s: Phaser.Input.Keyboard.Key;
     d: Phaser.Input.Keyboard.Key;
   };
-  private crashed = false;
+  private isRespawning = false;
   private lastDirection = 1;
   private readonly followTarget = { x: 0, y: 0 };
   private preset: Preset | undefined;
+  private difficulty: DifficultyName | undefined;
+  private terrainWidth = 0;
+
+  private hud!: HUD;
+  private crashCount = 0;
+  private airborneMs = 0;
+  private groundContacts = 0;
+  private maxDistanceX = 0;
+  private rideStartTime = 0;
+  private finished = false;
+
+  private touchGas = false;
+  private touchBrake = false;
+  private readonly swipeStartY = new Map<number, number>();
 
   constructor() {
     super("PlayScene");
   }
 
-  init(): void {
-    const presetId = new URLSearchParams(window.location.search).get("preset");
+  init(data: PlaySceneData): void {
+    const params = new URLSearchParams(window.location.search);
+    const presetId = data?.presetId ?? params.get("preset") ?? undefined;
+    const difficultyParam = (data?.difficulty ?? params.get("difficulty") ?? undefined) as
+      | DifficultyName
+      | undefined;
+
     this.preset = presetId ? PRESETS.find((p) => p.id === presetId) : undefined;
+    this.difficulty = this.preset ? (difficultyParam ?? this.preset.recommendedDifficulty) : undefined;
+
+    this.crashCount = 0;
+    this.airborneMs = 0;
+    this.groundContacts = 0;
+    this.maxDistanceX = 0;
+    this.finished = false;
+    this.isRespawning = false;
+    this.lastDirection = 1;
+    this.touchGas = false;
+    this.touchBrake = false;
+    this.swipeStartY.clear();
   }
 
   preload(): void {
@@ -64,6 +108,7 @@ export class PlayScene extends Phaser.Scene {
 
     this.cameras.main.setBounds(bounds.x, bounds.y, bounds.width, bounds.height);
     this.cameras.main.startFollow(this.followTarget, true, 0.1, 0.08);
+    this.cameras.main.fadeIn(TUNING.UI.TRANSITION_MS / 2, 0, 0, 0);
 
     this.matter.world.on("collisionstart", (event: Phaser.Physics.Matter.Events.CollisionStartEvent) => {
       for (const pair of event.pairs) {
@@ -71,30 +116,82 @@ export class PlayScene extends Phaser.Scene {
         if (labels.includes("head") && labels.includes("ground")) {
           this.triggerCrash();
         }
+        if (labels.includes("ground") && labels.some((l) => WHEEL_LABELS.has(l))) {
+          const wasAirborne = this.groundContacts === 0;
+          this.groundContacts++;
+          if (wasAirborne && Math.abs(this.bike.chassis.velocity.y) > TUNING.UI.BIG_LANDING_VELOCITY) {
+            vibrate(HapticPatterns.BIG_LANDING);
+          }
+        }
       }
     });
+
+    this.matter.world.on("collisionend", (event: Phaser.Physics.Matter.Events.CollisionEndEvent) => {
+      for (const pair of event.pairs) {
+        const labels = [pair.bodyA.label, pair.bodyB.label];
+        if (labels.includes("ground") && labels.some((l) => WHEEL_LABELS.has(l))) {
+          this.groundContacts = Math.max(0, this.groundContacts - 1);
+        }
+      }
+    });
+
+    this.hud = new HUD(getUIFrame());
+    this.hud.mount();
+    this.setupTouchControls();
+
+    this.rideStartTime = this.time.now;
+
+    this.events.once("shutdown", () => this.hud.destroy());
   }
 
   private buildTestTrackTerrain(): TerrainPoint {
     buildTerrainFromSegments(this.matter, TEST_TRACK_SEGMENTS);
+    const lastSegment = TEST_TRACK_SEGMENTS[TEST_TRACK_SEGMENTS.length - 1];
+    this.terrainWidth = lastSegment[lastSegment.length - 1].x;
     return { x: 150, y: GROUND_Y - 80 };
   }
 
   private buildPresetTerrain(preset: Preset): TerrainPoint {
     const file = this.cache.json.get("presetData") as PriceDataFile;
     const prices = file.data.map((p) => p.price);
-    const params = resolveTerrainParams(preset);
+    const params = resolveTerrainParams(preset, this.difficulty);
     const points = new TerrainGenerator().generate(prices, params, PRESET_WORLD_WIDTH, PRESET_WORLD_HEIGHT);
 
     buildTerrainFromSegments(this.matter, [points]);
+    this.terrainWidth = PRESET_WORLD_WIDTH;
 
     return { x: points[0].x + 60, y: points[0].y - 80 };
   }
 
-  update(): void {
-    if (!this.crashed) {
-      if (this.cursors.right?.isDown || this.keys.d.isDown) this.bike.gas();
-      if (this.cursors.left?.isDown || this.keys.a.isDown) this.bike.reverse();
+  private setupTouchControls(): void {
+    const halfWidth = this.scale.width / 2;
+
+    this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
+      if (pointer.x < halfWidth) this.touchBrake = true;
+      else this.touchGas = true;
+      this.swipeStartY.set(pointer.id, pointer.y);
+    });
+
+    this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
+      if (!pointer.isDown) return;
+      const startY = this.swipeStartY.get(pointer.id);
+      if (startY === undefined) return;
+      const deltaY = pointer.y - startY;
+      if (deltaY < -SWIPE_THRESHOLD) this.bike.leanBack();
+      else if (deltaY > SWIPE_THRESHOLD) this.bike.leanForward();
+    });
+
+    this.input.on("pointerup", (pointer: Phaser.Input.Pointer) => {
+      if (pointer.x < halfWidth) this.touchBrake = false;
+      else this.touchGas = false;
+      this.swipeStartY.delete(pointer.id);
+    });
+  }
+
+  update(_time: number, delta: number): void {
+    if (!this.isRespawning && !this.finished) {
+      if (this.cursors.right?.isDown || this.keys.d.isDown || this.touchGas) this.bike.gas();
+      if (this.cursors.left?.isDown || this.keys.a.isDown || this.touchBrake) this.bike.reverse();
       if (this.cursors.up?.isDown || this.keys.w.isDown) this.bike.leanBack();
       if (this.cursors.down?.isDown || this.keys.s.isDown) this.bike.leanForward();
 
@@ -102,6 +199,16 @@ export class PlayScene extends Phaser.Scene {
 
       if (this.bike.chassis.position.y > TUNING.WORLD.DEATH_Y) {
         this.triggerCrash();
+      }
+
+      if (this.groundContacts === 0) {
+        this.airborneMs += delta;
+      }
+
+      this.maxDistanceX = Math.max(this.maxDistanceX, this.bike.chassis.position.x);
+
+      if (this.terrainWidth > 0 && this.bike.chassis.position.x >= this.terrainWidth - TUNING.HUD.FINISH_LINE_MARGIN) {
+        this.finishRide();
       }
     }
 
@@ -112,14 +219,49 @@ export class PlayScene extends Phaser.Scene {
     this.followTarget.x = this.bike.chassis.position.x;
     this.followTarget.y = this.bike.chassis.position.y;
     this.cameras.main.setFollowOffset(-this.lastDirection * TUNING.WORLD.CAMERA_LOOKAHEAD, 0);
+
+    const speedKmh = Math.abs(vx) * TUNING.HUD.SPEED_DISPLAY_SCALE;
+    const distancePct = this.terrainWidth > 0 ? this.maxDistanceX / this.terrainWidth : 0;
+    this.hud.update(speedKmh, distancePct);
   }
 
   private triggerCrash(): void {
-    if (this.crashed) return;
-    this.crashed = true;
+    if (this.isRespawning || this.finished) return;
+    this.isRespawning = true;
+    this.crashCount++;
+    vibrate(HapticPatterns.CRASH);
+
+    if (this.crashCount >= TUNING.SCORING.CRASHES_BEFORE_WIPEOUT) {
+      this.finishRide();
+      return;
+    }
+
     this.time.delayedCall(TUNING.WORLD.RESPAWN_DELAY_MS, () => {
       this.bike.respawn();
-      this.crashed = false;
+      this.isRespawning = false;
+    });
+  }
+
+  private finishRide(): void {
+    if (this.finished) return;
+    this.finished = true;
+
+    const distancePct = this.terrainWidth > 0 ? Math.min(1, this.maxDistanceX / this.terrainWidth) : 0;
+    const timeMs = this.time.now - this.rideStartTime;
+    const score = computeScore({ distancePct, airTimeMs: this.airborneMs, crashes: this.crashCount });
+
+    const isNewBest =
+      this.preset && this.difficulty ? recordScore(this.preset.id, this.difficulty, score) : false;
+    addToTotals(this.maxDistanceX, this.crashCount);
+
+    transitionToScene(this, "ResultsScene", {
+      presetId: this.preset?.id,
+      difficulty: this.difficulty,
+      score,
+      isNewBest,
+      distancePct,
+      timeMs,
+      crashes: this.crashCount,
     });
   }
 }

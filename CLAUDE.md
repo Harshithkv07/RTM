@@ -29,7 +29,39 @@ Players ride historical crashes, live daily charts, or upload their own graphs.
 
 ## Current phase
 [Update this each phase — Claude Code checks it]
-Phase: 4 — Preset Pack #1
+Phase: 5 — Game shell & UX
+
+## Phase 5 notes
+- Menu/StoryCard/HUD/Results/Settings are DOM overlays (per this file's own
+  "DOM overlays over canvas" note), not Phaser GameObjects — `#ui-frame` in
+  index.html sits exactly over the canvas via a CSS aspect-ratio letterbox
+  (`max-width: calc(100vh * 1080/1920)`) matching Phaser's own FIT-mode math,
+  so no per-frame JS syncing is needed. Each screen is a small class in
+  `src/ui/` with `mount()`/`destroy()`, mounted in a scene's `create()` and
+  torn down on the scene's `shutdown` event. Touch gas/brake/lean on
+  `PlayScene` stays on Phaser's input plugin as the plan requires (DOM would
+  intercept pointer events); the HUD above it is `pointer-events: none` so it
+  never blocks that input.
+- `PlayScene` now takes scene data `{ presetId, difficulty }` from
+  `StoryCardScene` (via `this.scene.start`), in addition to the phase-4
+  `?preset=`/`?difficulty=` query params for direct testing — both paths are
+  live, scene data takes priority when both are present.
+- Ride end is either reaching the terrain's end (finish) or crashing
+  `TUNING.SCORING.CRASHES_BEFORE_WIPEOUT` times; both route to `ResultsScene`
+  with a score from `computeScore()` (`src/systems/Scoring.ts`, unit tested).
+  Best scores/totals persist via `src/lib/storage.ts` (plain localStorage,
+  namespaced `rtm.*`, fails silently if unavailable).
+- Verified the full Menu → StoryCard → Play → Results loop, HUD live updates,
+  score computation and localStorage persistence, the settings modal, and the
+  preview-curve fetches by driving scene transitions directly through each
+  scene's own `this.scene.start(...)` (not the top-level SceneManager, which
+  doesn't stop the outgoing scene the same way) and forcing one manual
+  `game.step()` where needed — for the same reason as every prior phase, this
+  preview tab is backgrounded so Phaser's own loop doesn't tick and screenshots
+  of the canvas don't refresh (DOM screens do repaint on screenshot capture,
+  confirmed visually). Never tested actual finger-swipe touch controls, real
+  `navigator.share`/`navigator.vibrate` behavior, or the CSS crossfade timing
+  live — that needs a real device or a focused desktop tab.
 
 ## Phase 4 notes
 - No menu exists yet (that's phase 5), so presets are rideable now via

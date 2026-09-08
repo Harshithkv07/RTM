@@ -48,4 +48,17 @@ export const TUNING = {
       TEXTURE_AMP: 0.03,
     },
   },
+  SCORING: {
+    AIR_TIME_BONUS_PER_SECOND: 15,
+    CRASH_PENALTY: 60,
+    CRASHES_BEFORE_WIPEOUT: 3,
+  },
+  HUD: {
+    SPEED_DISPLAY_SCALE: 3.6,
+    FINISH_LINE_MARGIN: 80,
+  },
+  UI: {
+    TRANSITION_MS: 300,
+    BIG_LANDING_VELOCITY: 14,
+  },
 } as const;

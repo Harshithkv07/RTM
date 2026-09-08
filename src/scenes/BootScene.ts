@@ -16,6 +16,6 @@ export class BootScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    this.time.delayedCall(400, () => this.scene.start("PlayScene"));
+    this.time.delayedCall(400, () => this.scene.start("MenuScene"));
   }
 }
