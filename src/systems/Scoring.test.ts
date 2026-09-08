@@ -28,4 +28,14 @@ describe("computeScore", () => {
   it("never returns a negative score", () => {
     expect(computeScore({ distancePct: 0.05, airTimeMs: 0, crashes: 5 })).toBe(0);
   });
+
+  it("pays the featured multiplier on what was earned", () => {
+    const plain = computeScore({ distancePct: 1, airTimeMs: 2000, crashes: 0 });
+    const featured = computeScore({ distancePct: 1, airTimeMs: 2000, crashes: 0, featured: true });
+    expect(featured).toBe(Math.round(plain * TUNING.SCORING.FEATURED_MULTIPLIER));
+  });
+
+  it("does not turn a wiped-out run into points via the multiplier", () => {
+    expect(computeScore({ distancePct: 0.02, airTimeMs: 0, crashes: 3, featured: true })).toBe(0);
+  });
 });

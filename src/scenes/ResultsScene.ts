@@ -4,10 +4,13 @@ import { PRESETS, type DifficultyName, type Preset } from "../data/presets";
 import { getUIFrame } from "../ui/uiRoot";
 import { ResultsUI, type ResultsData } from "../ui/ResultsUI";
 import { transitionToScene } from "../ui/sceneTransition";
+import { shareRideCard } from "../ui/shareCard";
 
 interface ResultsSceneData extends ResultsData {
   presetId?: string;
   difficulty?: DifficultyName;
+  ridePath?: { x: number; y: number }[];
+  vehicleName?: string;
 }
 
 export class ResultsScene extends Phaser.Scene {
@@ -51,10 +54,17 @@ export class ResultsScene extends Phaser.Scene {
       ? `I rode ${ridden} on Ride the Markets — score ${this.rideData.score}. Beat me.`
       : `I scored ${this.rideData.score} on Ride the Markets. Beat me.`;
 
-    if (navigator.share) {
-      navigator.share({ text }).catch(() => {
-        // User cancelled or the share sheet failed - nothing to do.
-      });
-    }
+    void shareRideCard(
+      {
+        preset,
+        score: this.rideData.score,
+        distancePct: this.rideData.distancePct,
+        crashes: this.rideData.crashes,
+        timeMs: this.rideData.timeMs,
+        vehicleName: this.rideData.vehicleName ?? "",
+        path: this.rideData.ridePath ?? [],
+      },
+      text
+    );
   }
 }

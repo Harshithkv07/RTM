@@ -1,9 +1,11 @@
 import { PRESETS } from "../data/presets";
+import { getFeaturedId } from "../lib/featured";
 import { getBestScoreForPreset } from "../lib/storage";
 
 export interface MenuCallbacks {
   onSelectPreset: (presetId: string) => void;
   onOpenSettings: () => void;
+  onOpenGarage: () => void;
 }
 
 export class MenuUI {
@@ -34,6 +36,8 @@ export class MenuUI {
     `;
     root.appendChild(header);
 
+    const featuredId = getFeaturedId(PRESETS.map((p) => p.id));
+
     const grid = document.createElement("div");
     grid.className = "menu-grid";
 
@@ -43,8 +47,11 @@ export class MenuUI {
       tile.style.setProperty("--accent", preset.heroColor);
 
       const best = getBestScoreForPreset(preset.id);
+      const isFeatured = preset.id === featuredId;
+      if (isFeatured) tile.classList.add("is-featured");
 
       tile.innerHTML = `
+        ${isFeatured ? `<span class="preset-tile-featured">Featured &middot; 1.5x</span>` : ""}
         ${best !== undefined ? `<span class="preset-tile-best">BEST ${best}</span>` : ""}
         <h2 class="preset-tile-title">${preset.title}</h2>
         <p class="preset-tile-meta">${preset.ticker} &middot; ${preset.period}</p>
@@ -57,6 +64,12 @@ export class MenuUI {
       const svg = tile.querySelector<SVGSVGElement>("svg");
       if (svg) void this.loadPreviewCurve(preset.dataFile, svg);
     }
+
+    const garageBtn = document.createElement("button");
+    garageBtn.className = "menu-garage-btn";
+    garageBtn.innerHTML = `<span>Garage</span><span class="menu-garage-hint">Pick your ride</span>`;
+    garageBtn.addEventListener("click", () => this.callbacks.onOpenGarage());
+    grid.appendChild(garageBtn);
 
     root.appendChild(grid);
     this.frame.appendChild(root);

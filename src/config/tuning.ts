@@ -14,27 +14,18 @@ export const TUNING = {
     SUSPENSION_REST_LENGTH: 46,
     SUSPENSION_STIFFNESS: 0.35,
     SUSPENSION_DAMPING: 0.15,
-    // MOTOR_TORQUE/BRAKE_TORQUE/AIR_ROTATION_TORQUE were originally 1.4/1/1.8 and
-    // CHASSIS_ANGULAR_DAMPING didn't exist. Riding the bike (holding gas, nothing
-    // else) on flat ground with those values produced a runaway backward wheelie
-    // that flipped past 90 degrees within ~1.5s, every time — not a feel issue,
-    // an unplayable one ("the bike gets trapped always"). A light rear-wheel-drive
-    // torque this strong relative to a light, tall-CoM chassis has no natural
-    // equilibrium; real motorcycles rely on rider weight-shift and mechanical/tire
-    // damping we don't model. These lower values plus CHASSIS_ANGULAR_DAMPING
-    // (Matter's frictionAir on the chassis only, not the wheels) let it wheelie
-    // and oscillate under sustained gas without looping — verified riding through
-    // the phase-2 test track's rolling hills with zero crashes over an 8+ second
-    // hold, versus crashing almost immediately before.
     // Arcade, not simulation — tuned toward Hill Climb Racing: punchy off the
-    // line, and enough air authority that a full flip is a thing you choose to
-    // do in about a second of hang time rather than something you fight.
-    // MOTOR_TORQUE sat at 0.5 while a spawn bug was making the bike look
-    // unstable; with that fixed there's headroom for a real engine again.
-    // 2.4 came out of sweeping torque against a long map: 1.2 cruised at ~110px/s
-    // (a five-minute crawl over 30000px), 2.4 reaches ~320px/s for a ~95 second
-    // run with plenty of air and no loss of control. Speed is traction-limited,
-    // not capped — MAX_ANGULAR_VELOCITY never binds at these values.
+    // line, with enough air authority that a full flip is something you choose
+    // in about a second of hang time rather than something you fight.
+    //
+    // These are the DEFAULTS. Each vehicle in src/data/vehicles.ts overrides the
+    // handling values, so changing them here shifts the baseline rather than the
+    // whole garage.
+    //
+    // 2.4 came from sweeping torque against a long map: 1.2 cruised at ~110px/s
+    // (a five-minute crawl), 2.4 reaches ~250-320px/s with plenty of air and no
+    // loss of control. Speed is traction-limited — MAX_ANGULAR_VELOCITY never
+    // actually binds at these values.
     MOTOR_TORQUE: 2.4,
     BRAKE_TORQUE: 1.5,
     MAX_ANGULAR_VELOCITY: 9,
@@ -93,6 +84,8 @@ export const TUNING = {
   },
   SCORING: {
     AIR_TIME_BONUS_PER_SECOND: 15,
+    /** Score multiplier on the map featured this week. */
+    FEATURED_MULTIPLIER: 1.5,
     CRASH_PENALTY: 60,
     CRASHES_BEFORE_WIPEOUT: 3,
   },

@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { TUNING } from "../config/tuning";
+import { getVehicle, type Vehicle } from "../data/vehicles";
 
 // `MatterJS` is a type-only UMD namespace here (no runtime global exists in
 // the browser) — the real Matter library is Phaser's own re-export at
@@ -27,8 +28,13 @@ export class Bike {
   private readonly spawnY: number;
   private readonly wheelOffsetY: number;
 
-  constructor(scene: Phaser.Scene, x: number, y: number) {
-    const cfg = TUNING.BIKE;
+  readonly vehicle: Vehicle;
+
+  constructor(scene: Phaser.Scene, x: number, y: number, vehicle?: Vehicle) {
+    this.vehicle = vehicle ?? getVehicle(undefined);
+    // A vehicle overrides the handling half of TUNING.BIKE; everything else
+    // (rider proportions, damping, clamps) stays shared across the garage.
+    const cfg = { ...TUNING.BIKE, ...this.vehicle.handling };
     this.spawnX = x;
     this.spawnY = y;
     this.wheelOffsetY = cfg.CHASSIS_HEIGHT / 2 + cfg.SUSPENSION_REST_LENGTH;
@@ -102,19 +108,19 @@ export class Bike {
   }
 
   gas(): void {
-    this.wheelRear.torque = TUNING.BIKE.MOTOR_TORQUE;
+    this.wheelRear.torque = this.vehicle.handling.MOTOR_TORQUE;
   }
 
   reverse(): void {
-    this.wheelRear.torque = -TUNING.BIKE.BRAKE_TORQUE;
+    this.wheelRear.torque = -this.vehicle.handling.BRAKE_TORQUE;
   }
 
   leanBack(): void {
-    this.chassis.torque = -TUNING.BIKE.AIR_ROTATION_TORQUE;
+    this.chassis.torque = -this.vehicle.handling.AIR_ROTATION_TORQUE;
   }
 
   leanForward(): void {
-    this.chassis.torque = TUNING.BIKE.AIR_ROTATION_TORQUE;
+    this.chassis.torque = this.vehicle.handling.AIR_ROTATION_TORQUE;
   }
 
   clampWheelSpeed(): void {
@@ -135,7 +141,7 @@ export class Bike {
   }
 
   respawn(): void {
-    const cfg = TUNING.BIKE;
+    const cfg = { ...TUNING.BIKE, ...this.vehicle.handling };
 
     Body.setPosition(this.chassis, { x: this.spawnX, y: this.spawnY });
     Body.setAngle(this.chassis, 0);

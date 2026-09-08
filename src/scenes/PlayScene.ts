@@ -9,7 +9,9 @@ import { TerrainGenerator, type TerrainPoint, type TerrainPreset } from "../syst
 import { PRESETS, resolveTerrainParams, type DifficultyName, type Preset } from "../data/presets";
 import { computeScore } from "../systems/Scoring";
 import { HapticPatterns, vibrate } from "../systems/Haptics";
-import { addToTotals, recordScore } from "../lib/storage";
+import { addToTotals, getSelectedVehicleId, recordMapCompleted, recordScore } from "../lib/storage";
+import { getVehicle } from "../data/vehicles";
+import { getFeaturedId } from "../lib/featured";
 import { getUIFrame } from "../ui/uiRoot";
 import { HUD } from "../ui/HUD";
 import { transitionToScene } from "../ui/sceneTransition";
@@ -35,6 +37,10 @@ const PRESET_WORLD_HEIGHT = 2000;
 /** Below the deepest terrain plus a margin — anything past this has fallen out of the world. */
 const PRESET_DEATH_Y = PRESET_WORLD_HEIGHT + 500;
 const SWIPE_THRESHOLD = 40;
+/** Fraction of a map that counts as finishing it, allowing for the finish-line margin. */
+const COMPLETION_THRESHOLD = 0.98;
+/** How often to sample the ride path for the share card. */
+const PATH_SAMPLE_MS = 250;
 const WHEEL_LABELS = new Set(["wheelRear", "wheelFront"]);
 const TERRAIN_FILL_COLOR = 0x161b2e;
 const DEFAULT_TERRAIN_EDGE_COLOR = 0x4fd1ff;
@@ -78,6 +84,9 @@ export class PlayScene extends Phaser.Scene {
   private maxDistanceX = 0;
   private rideStartTime = 0;
   private finished = false;
+  /** Sampled ride path, normalised 0..1, for the share card. */
+  private readonly ridePath: { x: number; y: number }[] = [];
+  private pathSampleAccMs = 0;
 
   private touchGas = false;
   private touchBrake = false;
@@ -108,6 +117,8 @@ export class PlayScene extends Phaser.Scene {
     this.touchGas = false;
     this.touchBrake = false;
     this.swipeStartY.clear();
+    this.ridePath.length = 0;
+    this.pathSampleAccMs = 0;
   }
 
   preload(): void {
@@ -128,7 +139,7 @@ export class PlayScene extends Phaser.Scene {
 
     const spawn = this.preset ? this.buildPresetTerrain(this.preset) : this.buildTestTrackTerrain();
 
-    this.bike = new Bike(this, spawn.x, spawn.y);
+    this.bike = new Bike(this, spawn.x, spawn.y, getVehicle(getSelectedVehicleId()));
     this.bikeRenderer = new BikeRenderer(this);
 
     this.cursors = this.input.keyboard!.createCursorKeys();
@@ -282,6 +293,15 @@ export class PlayScene extends Phaser.Scene {
 
       this.maxDistanceX = Math.max(this.maxDistanceX, this.bike.chassis.position.x);
 
+      this.pathSampleAccMs += delta;
+      if (this.pathSampleAccMs >= PATH_SAMPLE_MS && this.terrainWidth > 0) {
+        this.pathSampleAccMs = 0;
+        this.ridePath.push({
+          x: Math.max(0, Math.min(1, this.bike.chassis.position.x / this.terrainWidth)),
+          y: Math.max(0, Math.min(1, this.bike.chassis.position.y / PRESET_WORLD_HEIGHT)),
+        });
+      }
+
       if (this.terrainWidth > 0 && this.bike.chassis.position.x >= this.terrainWidth - TUNING.HUD.FINISH_LINE_MARGIN) {
         this.finishRide();
       }
@@ -325,17 +345,26 @@ export class PlayScene extends Phaser.Scene {
 
     const distancePct = this.terrainWidth > 0 ? Math.min(1, this.maxDistanceX / this.terrainWidth) : 0;
     const timeMs = this.time.now - this.rideStartTime;
-    const score = computeScore({ distancePct, airTimeMs: this.airborneMs, crashes: this.crashCount });
+    const featured = Boolean(this.preset && this.preset.id === getFeaturedId(PRESETS.map((p) => p.id)));
+    const score = computeScore({ distancePct, airTimeMs: this.airborneMs, crashes: this.crashCount, featured });
 
     const isNewBest =
       this.preset && this.difficulty ? recordScore(this.preset.id, this.difficulty, score) : false;
     addToTotals(this.maxDistanceX, this.crashCount);
+
+    // "Completed" means ridden to the end, not merely attempted — this is what
+    // unlocks vehicles, so wiping out three times shouldn't count.
+    if (this.preset && distancePct >= COMPLETION_THRESHOLD) {
+      recordMapCompleted(this.preset.id);
+    }
 
     transitionToScene(this, "ResultsScene", {
       presetId: this.preset?.id,
       difficulty: this.difficulty,
       score,
       isNewBest,
+      ridePath: this.ridePath.slice(),
+      vehicleName: this.bike.vehicle.name,
       distancePct,
       timeMs,
       crashes: this.crashCount,

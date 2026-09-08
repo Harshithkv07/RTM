@@ -5,6 +5,7 @@ import { MenuScene } from "./scenes/MenuScene";
 import { StoryCardScene } from "./scenes/StoryCardScene";
 import { PlayScene } from "./scenes/PlayScene";
 import { ResultsScene } from "./scenes/ResultsScene";
+import { GarageScene } from "./scenes/GarageScene";
 import { TerrainDebugScene } from "./scenes/TerrainDebugScene";
 import { TUNING } from "./config/tuning";
 
@@ -12,7 +13,7 @@ const debugTerrain = new URLSearchParams(window.location.search).get("debug") ==
 
 function resolveScenes(): Phaser.Types.Scenes.SceneType[] {
   if (debugTerrain) return [TerrainDebugScene];
-  return [BootScene, MenuScene, StoryCardScene, PlayScene, ResultsScene];
+  return [BootScene, MenuScene, StoryCardScene, GarageScene, PlayScene, ResultsScene];
 }
 
 const config: Phaser.Types.Core.GameConfig = {

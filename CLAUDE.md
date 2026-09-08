@@ -29,7 +29,38 @@ Players ride historical crashes, live daily charts, or upload their own graphs.
 
 ## Current phase
 [Update this each phase — Claude Code checks it]
-Phase: 7 (revised) — The ten-map pack
+Phase: 8 (revised) — Garage & meta
+
+## Phase 8 notes (revised: garage & meta, no backend)
+
+Original phase 8 was unlockable bikes, replay ghosts, share cards and a weekly
+featured rotation. Everything except the ghost was kept; the "daily rides won"
+unlock condition was dropped because it depended on the shelved phase 7.
+
+**Vehicles are the meta loop.** `src/data/vehicles.ts` holds eight machines —
+three from the start, five unlocked by total distance or maps finished. Handling
+values are ABSOLUTE and override `TUNING.BIKE`, so a vehicle's character reads
+in one place rather than as a pile of multipliers. They are genuinely different,
+not recolours; measured on the same map: Dirt Bike 258px/s with 72% airtime and
+4x the rotation rate, Chopper 124px/s at 35% airtime and zero crashes.
+
+**"Completed" means ridden to the end** (`COMPLETION_THRESHOLD`), not merely
+attempted — wiping out three times must not unlock anything.
+
+**Featured map** is derived from the ISO week (`src/lib/featured.ts`), so every
+player sees the same map highlighted with no server and no clock-skew problem
+beyond the device's own date. The 1.5x multiplier applies AFTER the crash
+penalty, so the featured week rewards riding well rather than showing up.
+
+**Share card** (`src/ui/shareCard.ts`) draws a 1080² canvas — preset colours,
+score, stats, and the actual sampled ride path with a marker where the run
+ended. Shares as a PNG where the platform supports file sharing, falls back to
+text, then to a download. `PlayScene` samples the path every
+`PATH_SAMPLE_MS` during the ride.
+
+**Not built: the replay ghost.** It's the heaviest item left (recording, storing
+and replaying a full run per map/difficulty) and it was the least valuable of
+the four, so it was skipped rather than half-built. Nothing depends on it.
 
 ## PIVOT — read this before following the build plan
 

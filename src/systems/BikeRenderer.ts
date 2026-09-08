@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { TUNING } from "../config/tuning";
 import type { Bike } from "./Bike";
+import type { Vehicle } from "../data/vehicles";
 
 const COLORS = {
   wheelFill: 0x161616,
@@ -28,11 +29,11 @@ export class BikeRenderer {
     const g = this.graphics;
     g.clear();
 
-    const half = TUNING.BIKE.WHEELBASE / 2;
+    const half = bike.vehicle.handling.WHEELBASE / 2;
     this.drawSuspensionStrut(bike.chassis, bike.wheelRear, -half);
     this.drawSuspensionStrut(bike.chassis, bike.wheelFront, half);
-    this.drawWheel(bike.wheelRear);
-    this.drawWheel(bike.wheelFront);
+    this.drawWheel(bike.wheelRear, bike.vehicle);
+    this.drawWheel(bike.wheelFront, bike.vehicle);
     this.drawChassisAndRider(bike);
   }
 
@@ -52,9 +53,9 @@ export class BikeRenderer {
     this.graphics.lineBetween(mountX, mountY, wheel.position.x, wheel.position.y);
   }
 
-  private drawWheel(wheel: MatterJS.BodyType): void {
+  private drawWheel(wheel: MatterJS.BodyType, vehicle: Vehicle): void {
     const g = this.graphics;
-    const r = TUNING.BIKE.WHEEL_RADIUS;
+    const r = vehicle.handling.WHEEL_RADIUS;
 
     g.save();
     g.translateCanvas(wheel.position.x, wheel.position.y);
@@ -69,7 +70,7 @@ export class BikeRenderer {
       g.lineBetween(0, 0, Math.cos(a) * r * 0.82, Math.sin(a) * r * 0.82);
     }
 
-    g.lineStyle(4, COLORS.wheelRim, 1);
+    g.lineStyle(4, vehicle.colors.wheelRim, 1);
     g.strokeCircle(0, 0, r);
 
     g.restore();
@@ -77,14 +78,15 @@ export class BikeRenderer {
 
   private drawChassisAndRider(bike: Bike): void {
     const g = this.graphics;
-    const cfg = TUNING.BIKE;
+    const cfg = { ...TUNING.BIKE, ...bike.vehicle.handling };
+    const colors = bike.vehicle.colors;
 
     g.save();
     g.translateCanvas(bike.chassis.position.x, bike.chassis.position.y);
     g.rotateCanvas(bike.chassis.angle);
 
-    g.fillStyle(COLORS.chassis, 1);
-    g.lineStyle(3, COLORS.chassisEdge, 1);
+    g.fillStyle(colors.chassis, 1);
+    g.lineStyle(3, colors.chassisEdge, 1);
     g.fillRoundedRect(
       -cfg.CHASSIS_WIDTH / 2,
       -cfg.CHASSIS_HEIGHT / 2,
@@ -101,7 +103,7 @@ export class BikeRenderer {
     );
 
     const torsoTop = -(cfg.CHASSIS_HEIGHT / 2 + cfg.TORSO_HEIGHT);
-    g.fillStyle(COLORS.torso, 1);
+    g.fillStyle(colors.torso, 1);
     g.fillRoundedRect(-cfg.TORSO_WIDTH / 2, torsoTop, cfg.TORSO_WIDTH, cfg.TORSO_HEIGHT, cfg.TORSO_WIDTH / 2);
 
     const headCenterY = -(cfg.CHASSIS_HEIGHT / 2 + cfg.TORSO_HEIGHT + cfg.HEAD_RADIUS);
