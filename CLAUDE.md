@@ -29,7 +29,35 @@ Players ride historical crashes, live daily charts, or upload their own graphs.
 
 ## Current phase
 [Update this each phase — Claude Code checks it]
-Phase: 3 — Terrain interpretation engine
+Phase: 4 — Preset Pack #1
+
+## Phase 4 notes
+- No menu exists yet (that's phase 5), so presets are rideable now via
+  `PlayScene` with a `?preset=<id>` query param (ids are the `PRESETS[].id`
+  values in `src/data/presets.ts`, e.g. `?preset=gamestop-squeeze-2021`).
+  Without that param, `PlayScene` still loads the phase-2 hand-crafted test
+  track — preset riding is additive, not a replacement.
+- Preset terrain always generates into a fixed 6000x900 world regardless of
+  how many price points the dataset has (`TerrainGenerator.toWorldSpace`
+  spreads points evenly across the given width) — world size is decoupled
+  from data density by design.
+- Only the anchor points named in each new dataset's `note` field are real
+  (DJIA 1929 high/low, NASDAQ 2000 high / 2002 low, S&P Feb/Mar/Aug 2020
+  levels, GME Jan 2021 high). Adani is the exception: the triggering event is
+  real but I don't confidently know exact historical price levels, so that
+  file uses a normalized illustrative index (base 100), not share prices —
+  flagged as such in its `note` field, and its ticker is labeled
+  "ADANI (illustrative)" rather than a real ticker for the same reason.
+- Verified all five presets' generated terrain shapes and slope-cap
+  compliance analytically (a Node script re-running the exact pipeline) and
+  confirmed the `?preset=` integration end-to-end (data loads, terrain
+  builds, bike spawns and settles without crashing) by driving the scene's
+  update/physics loop directly, for the same reason noted in phase 2: this
+  environment's preview tab is backgrounded, so Phaser's own render/input
+  loop doesn't tick and screenshots don't refresh. I have not felt any of
+  these presets play — per the plan, "ride every preset yourself... if one
+  feels the same as another, tune harder" is still your pass to make,
+  starting from the `terrainOverrides` in `src/data/presets.ts`.
 
 ## Phase 3 notes
 - `amplifyVolatility` in `TerrainGenerator.ts` uses exponent `factor` on the
