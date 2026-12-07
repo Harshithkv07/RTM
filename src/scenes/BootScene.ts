@@ -6,10 +6,10 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor("#111111");
+    this.cameras.main.setBackgroundColor("#0d0f16");
 
     this.add
-      .text(this.scale.width / 2, this.scale.height / 2, "Hello Markets", {
+      .text(this.scale.width / 2, this.scale.height / 2, "Ride the Markets", {
         fontFamily: "sans-serif",
         fontSize: "64px",
         color: "#ffffff",

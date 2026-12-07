@@ -1,0 +1,128 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Bike rig</title>
+  </head>
+  <body style="margin:0;background:#0d0f16;color:#fff;font:13px monospace">
+    <div id="game" style="width:10px;height:10px;overflow:hidden"></div>
+    <pre id="out" style="padding:8px">Running...</pre>
+    <script type="module">
+      // Dev-only physics rig (not part of the game build). Steps Matter by hand,
+      // so it measures the real Bike without needing the game loop or input.
+      // Open /bike-rig.html with the dev server running; /bike-rig.html?climb
+      // runs the uphill test instead. Every vehicle, per slope: hold gas 4s
+      // (top speed, worst nose-up), then hold brake 7s (time and distance to
+      // stop, then reverse speed). Re-run after any change to TUNING.BIKE or
+      // vehicle handling — see CLAUDE.md "Gas and brake".
+      import Phaser from "phaser";
+      import { TUNING } from "/src/config/tuning.ts";
+      import { VEHICLES } from "/src/data/vehicles.ts";
+      import { Bike } from "/src/systems/Bike.ts";
+      import { buildTerrainFromSegments } from "/src/systems/TerrainBuilder.ts";
+
+      const B = TUNING.BIKE;
+      const STEP = 1000 / 60;
+      const SETTLE_STEPS = 60;
+      const GAS_STEPS = 240;
+      const BRAKE_STEPS = 420;
+      const BAND = 6000;
+      const FLIP_RAD = 1.2;
+      const climb = new URLSearchParams(location.search).has("climb");
+      const SLOPES = climb ? [["up30", -30]] : [["flat", 0], ["down20", 20], ["down30", 30], ["down42", 42]];
+
+      // Flat run-in, then the slope, joined by an eased bend like the real
+      // terrain's rounded corners — a sharp corner into a climb is a ramp.
+      function ground(y0, slopeDeg) {
+        const pts = [];
+        const t = Math.tan((slopeDeg * Math.PI) / 180);
+        let y = y0;
+        for (let x = -800; x <= 8000; x += 25) {
+          if (x > 600) y += 25 * t * Math.min(1, (x - 600) / 400);
+          pts.push({ x, y });
+        }
+        return pts;
+      }
+
+      class Rig extends Phaser.Scene {
+        create() {
+          this.matter.world.setGravity(0, TUNING.WORLD.GRAVITY_Y);
+          const runs = [];
+          let band = 0;
+          for (const v of VEHICLES) {
+            for (const [slope, deg] of SLOPES) {
+              const y0 = band++ * BAND;
+              buildTerrainFromSegments(this.matter, [ground(y0, deg)]);
+              const h = { ...B, ...v.handling };
+              const y = y0 - h.WHEEL_RADIUS - (h.CHASSIS_HEIGHT / 2 + h.SUSPENSION_REST_LENGTH) - 2;
+              runs.push({ v, slope, bike: new Bike(this, 0, y, v), top: 0, brakeAt: 0, brakeX: 0,
+                stopSteps: null, stopDist: null, noseUp: 0, flipAt: null });
+            }
+          }
+
+          for (let s = 0; s < SETTLE_STEPS + GAS_STEPS + BRAKE_STEPS; s++) {
+            for (const r of runs) {
+              const bike = r.bike;
+              if (s >= SETTLE_STEPS && s < SETTLE_STEPS + GAS_STEPS) {
+                bike.gas();
+                bike.groundPitch(1);
+                bike.clampWheelSpeed();
+                r.noseUp = Math.min(r.noseUp, bike.chassis.angle);
+              } else if (s >= SETTLE_STEPS + GAS_STEPS) {
+                if (s === SETTLE_STEPS + GAS_STEPS) {
+                  r.top = bike.chassis.velocity.x * 60;
+                  r.brakeAt = s;
+                  r.brakeX = bike.chassis.position.x;
+                }
+                // Same pedal logic as PlayScene, on the ground.
+                let reversing = false;
+                if (bike.forwardSpeed() > B.BRAKE_TO_REVERSE_SPEED) {
+                  bike.brake();
+                  bike.groundPitch(-1);
+                } else {
+                  bike.reverse();
+                  reversing = true;
+                }
+                bike.clampWheelSpeed(reversing);
+                if (r.stopSteps === null && bike.chassis.velocity.x <= 0.5) {
+                  r.stopSteps = s - r.brakeAt;
+                  r.stopDist = bike.chassis.position.x - r.brakeX;
+                }
+              }
+              bike.clampChassisSpin();
+              if (r.flipAt === null && Math.abs(bike.chassis.angle) > FLIP_RAD) {
+                r.flipAt = s < SETTLE_STEPS ? "settle" : s < SETTLE_STEPS + GAS_STEPS ? "gas" : "brake";
+              }
+            }
+            this.matter.world.step(STEP);
+          }
+
+          const deg = (rad) => ((rad * 180) / Math.PI).toFixed(0);
+          document.getElementById("out").textContent = runs
+            .map((r) =>
+              [
+                r.v.name.padEnd(14),
+                r.slope.padEnd(7),
+                `top ${(r.top).toFixed(0).padStart(4)}px/s`,
+                `maxNoseUp ${deg(-r.noseUp).padStart(3)}deg`,
+                `stop ${r.stopSteps === null ? "never" : (r.stopSteps / 60).toFixed(2) + "s"}`.padEnd(11),
+                `in ${r.stopDist === null ? "-" : r.stopDist.toFixed(0)}px`.padEnd(9),
+                `reverse ${(r.bike.chassis.velocity.x * 60).toFixed(0).padStart(4)}px/s`,
+                r.flipAt ? `FLIPPED during ${r.flipAt}` : "ok",
+              ].join("  ")
+            )
+            .join("\n");
+          document.title = "done";
+        }
+      }
+
+      new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: "game",
+        width: 1920,
+        height: 1080,
+        physics: { default: "matter", matter: { gravity: { x: 0, y: 1 }, debug: false } },
+        scene: [Rig],
+      });
+    </script>
+  </body>
+</html>

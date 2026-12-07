@@ -19,9 +19,11 @@ function resolveScenes(): Phaser.Types.Scenes.SceneType[] {
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
   parent: "app",
-  width: 1080,
-  height: 1920,
-  backgroundColor: "#111111",
+  // Landscape, like the reference: a side-scroller needs to see the track ahead,
+  // and portrait showed barely a bike-length of it.
+  width: 1920,
+  height: 1080,
+  backgroundColor: "#0d0f16",
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,

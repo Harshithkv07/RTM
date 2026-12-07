@@ -2,40 +2,43 @@ import { describe, expect, it } from "vitest";
 import { TUNING } from "../config/tuning";
 import { computeScore } from "./Scoring";
 
+const S = TUNING.SCORING;
+const clean = { distancePct: 1, trickPoints: 0, coins: 0, crashes: 0 };
+
 describe("computeScore", () => {
-  it("scores a clean full run as roughly 100 with no bonuses or penalties", () => {
-    expect(computeScore({ distancePct: 1, airTimeMs: 0, crashes: 0 })).toBe(100);
+  it("pays DISTANCE_POINTS for a clean full run with nothing else", () => {
+    expect(computeScore(clean)).toBe(S.DISTANCE_POINTS);
   });
 
   it("scales linearly with distance", () => {
-    expect(computeScore({ distancePct: 0.5, airTimeMs: 0, crashes: 0 })).toBe(50);
+    expect(computeScore({ ...clean, distancePct: 0.5 })).toBe(S.DISTANCE_POINTS / 2);
   });
 
-  it("rewards air time", () => {
-    const grounded = computeScore({ distancePct: 0.5, airTimeMs: 0, crashes: 0 });
-    const airborne = computeScore({ distancePct: 0.5, airTimeMs: 2000, crashes: 0 });
-    expect(airborne).toBeGreaterThan(grounded);
-    expect(airborne - grounded).toBe(2 * TUNING.SCORING.AIR_TIME_BONUS_PER_SECOND);
+  it("adds trick points and coins on top of distance", () => {
+    const score = computeScore({ ...clean, trickPoints: 900, coins: 10 });
+    expect(score).toBe(S.DISTANCE_POINTS + 900 + 10 * S.COIN_POINTS);
   });
 
   it("penalizes crashes", () => {
-    const clean = computeScore({ distancePct: 1, airTimeMs: 0, crashes: 0 });
-    const crashed = computeScore({ distancePct: 1, airTimeMs: 0, crashes: 1 });
-    expect(crashed).toBeLessThan(clean);
-    expect(clean - crashed).toBe(TUNING.SCORING.CRASH_PENALTY);
+    const crashed = computeScore({ ...clean, crashes: 1 });
+    expect(computeScore(clean) - crashed).toBe(S.CRASH_PENALTY);
   });
 
   it("never returns a negative score", () => {
-    expect(computeScore({ distancePct: 0.05, airTimeMs: 0, crashes: 5 })).toBe(0);
+    expect(computeScore({ ...clean, distancePct: 0.01, crashes: 3 })).toBe(0);
+  });
+
+  it("clamps distance so an overshoot past the finish can't pay extra", () => {
+    expect(computeScore({ ...clean, distancePct: 1.2 })).toBe(S.DISTANCE_POINTS);
   });
 
   it("pays the featured multiplier on what was earned", () => {
-    const plain = computeScore({ distancePct: 1, airTimeMs: 2000, crashes: 0 });
-    const featured = computeScore({ distancePct: 1, airTimeMs: 2000, crashes: 0, featured: true });
-    expect(featured).toBe(Math.round(plain * TUNING.SCORING.FEATURED_MULTIPLIER));
+    const plain = computeScore({ ...clean, trickPoints: 600 });
+    const featured = computeScore({ ...clean, trickPoints: 600, featured: true });
+    expect(featured).toBe(Math.round(plain * S.FEATURED_MULTIPLIER));
   });
 
   it("does not turn a wiped-out run into points via the multiplier", () => {
-    expect(computeScore({ distancePct: 0.02, airTimeMs: 0, crashes: 3, featured: true })).toBe(0);
+    expect(computeScore({ ...clean, distancePct: 0.02, crashes: 3, featured: true })).toBe(0);
   });
 });

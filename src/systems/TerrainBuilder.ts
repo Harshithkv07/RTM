@@ -1,4 +1,5 @@
 import type Phaser from "phaser";
+import { TUNING } from "../config/tuning";
 import type { TrackPoint } from "../config/testTrack";
 
 export interface SpawnGeometry {
@@ -23,33 +24,56 @@ export interface SpawnGeometry {
  * first 190px, in the case that caught this) then spawns the bike underground.
  */
 export function computeSpawn(points: TrackPoint[], geometry: SpawnGeometry): TrackPoint {
-  const first = points[0];
-  const x = first.x + geometry.wheelbase + geometry.startMargin;
+  const x = points[0].x + geometry.wheelbase + geometry.startMargin;
+  return spawnAt(points, x, geometry);
+}
+
+/**
+ * A drop-in point at world x: above the highest ground under the bike's whole
+ * footprint, so neither wheel starts buried. Used for the start and for
+ * mid-ride checkpoints after a crash.
+ */
+export function spawnAt(
+  points: TrackPoint[],
+  x: number,
+  geometry: Pick<SpawnGeometry, "wheelbase" | "wheelRadius" | "clearance">
+): TrackPoint {
   const from = x - geometry.wheelbase / 2 - geometry.wheelRadius;
   const to = x + geometry.wheelbase / 2 + geometry.wheelRadius;
 
-  // Smallest y == highest ground the bike spans, so neither wheel starts buried.
-  let highest = first.y;
+  // Smallest y == highest ground the bike spans.
+  let highest = Infinity;
   for (const p of points) {
     if (p.x >= from && p.x <= to) highest = Math.min(highest, p.y);
+  }
+  if (!Number.isFinite(highest)) {
+    // Footprint falls between points (sparse terrain) — use the nearest one.
+    const nearest = points.reduce((best, p) => (Math.abs(p.x - x) < Math.abs(best.x - x) ? p : best));
+    highest = nearest.y;
   }
 
   return { x, y: highest - geometry.clearance };
 }
 
 // Terrain is a CHAIN of separate rigid rectangles, one per point-to-point segment,
-// not one continuous polygon. Where adjacent segments meet at different angles,
-// thin rectangles leave a real physical notch at the seam — a resting or slow
-// wheel can catch on it and sink in, which reads as one wheel dropping while the
-// bike pivots around it (a real bug found by resting a bike with zero input on
-// generated terrain and watching the rear wheel sink 30px while barely moving in
-// x). `thickness` needs to be generous enough that the overlap between adjacent
-// angled segments still covers the seam — 24 was not enough at the angle swings
-// real generated terrain produces (verified fixed at 60).
+// not one continuous polygon.
+//
+// Each rectangle hangs BELOW its segment, top face flush with the drawn line.
+// They used to be centred on the line, which put the ridden surface half a
+// thickness (30px) above what the player sees, and at every convex corner left
+// the raised faces' ends sticking up as a notch with a sharp corner. On the old,
+// heavily smoothed terrain that was tolerable; on chart terrain — a corner at
+// every trading day — the notches kicked the bike into the air several times a
+// second (measured: both wheels resting 64px above the line instead of 34, and
+// 45% of the ride airborne on gentle ground).
+//
+// Flush faces meet exactly at each shared vertex, so a convex corner is a clean
+// corner and a concave one just overlaps underground. `thickness` only has to
+// stop a hard landing tunnelling through.
 export function buildTerrainFromSegments(
   matter: Phaser.Physics.Matter.MatterPhysics,
   segments: TrackPoint[][],
-  thickness = 60
+  thickness = 80
 ): void {
   for (const segment of segments) {
     for (let i = 0; i < segment.length - 1; i++) {
@@ -58,15 +82,19 @@ export function buildTerrainFromSegments(
       const dx = p2.x - p1.x;
       const dy = p2.y - p1.y;
       const length = Math.hypot(dx, dy);
+      if (length === 0) continue;
       const angle = Math.atan2(dy, dx);
-      const midX = (p1.x + p2.x) / 2;
-      const midY = (p1.y + p2.y) / 2;
+      // Unit normal pointing into the ground (y is down, so "below" a rightward segment).
+      const nx = -dy / length;
+      const ny = dx / length;
+      const midX = (p1.x + p2.x) / 2 + (nx * thickness) / 2;
+      const midY = (p1.y + p2.y) / 2 + (ny * thickness) / 2;
 
-      matter.add.rectangle(midX, midY, length + 6, thickness, {
+      matter.add.rectangle(midX, midY, length + 2, thickness, {
         isStatic: true,
         angle,
         label: "ground",
-        friction: 1,
+        friction: TUNING.WORLD.GROUND_FRICTION,
       });
     }
   }

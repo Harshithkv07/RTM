@@ -9,7 +9,10 @@ export interface Totals {
 }
 
 const KEYS = {
-  BEST_SCORES: "rtm.bestScores",
+  // v2: scores are now per map (difficulty is part of the map, not a choice) and
+  // on the tricks scale, which is an order of magnitude above the old one — so
+  // the old table is left behind rather than compared against.
+  BEST_SCORES: "rtm.bestScores.v2",
   TOTALS: "rtm.totals",
   SETTINGS: "rtm.settings",
   SELECTED_VEHICLE: "rtm.selectedVehicle",
@@ -44,29 +47,16 @@ function writeJson(key: string, value: unknown): void {
   }
 }
 
-function bestScoreKey(presetId: string, difficulty: string): string {
-  return `${presetId}:${difficulty}`;
+export function getBestScore(presetId: string): number | undefined {
+  const scores = readJson<Record<string, number>>(KEYS.BEST_SCORES, {});
+  return scores[presetId];
 }
 
-export function getBestScore(presetId: string, difficulty: string): number | undefined {
+export function recordScore(presetId: string, score: number): boolean {
   const scores = readJson<Record<string, number>>(KEYS.BEST_SCORES, {});
-  return scores[bestScoreKey(presetId, difficulty)];
-}
-
-export function getBestScoreForPreset(presetId: string): number | undefined {
-  const scores = readJson<Record<string, number>>(KEYS.BEST_SCORES, {});
-  const matches = Object.entries(scores)
-    .filter(([key]) => key.startsWith(`${presetId}:`))
-    .map(([, score]) => score);
-  return matches.length > 0 ? Math.max(...matches) : undefined;
-}
-
-export function recordScore(presetId: string, difficulty: string, score: number): boolean {
-  const scores = readJson<Record<string, number>>(KEYS.BEST_SCORES, {});
-  const key = bestScoreKey(presetId, difficulty);
-  const isNewBest = score > (scores[key] ?? 0);
+  const isNewBest = score > (scores[presetId] ?? 0);
   if (isNewBest) {
-    scores[key] = score;
+    scores[presetId] = score;
     writeJson(KEYS.BEST_SCORES, scores);
   }
   return isNewBest;

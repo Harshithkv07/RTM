@@ -28,12 +28,12 @@ export class StoryCardScene extends Phaser.Scene {
       return;
     }
 
-    this.cameras.main.setBackgroundColor("#111111");
+    this.cameras.main.setBackgroundColor("#0d0f16");
     this.cameras.main.fadeIn(TUNING.UI.TRANSITION_MS / 2, 0, 0, 0);
 
     const frame = getUIFrame();
     this.storyUI = new StoryCardUI(frame, preset, {
-      onRide: (difficulty) => transitionToScene(this, "PlayScene", { presetId: preset.id, difficulty }),
+      onRide: () => transitionToScene(this, "PlayScene", { presetId: preset.id }),
       onBack: () => transitionToScene(this, "MenuScene"),
     });
     this.storyUI.mount();

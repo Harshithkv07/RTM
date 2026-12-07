@@ -6,6 +6,13 @@ export interface ResultsData {
   distancePct: number;
   timeMs: number;
   crashes: number;
+  tricks: number;
+  trickPoints: number;
+  /** "Double Backflip +1350", or empty if nothing was landed. */
+  bestTrick: string;
+  coins: number;
+  coinsTotal: number;
+  completed: boolean;
 }
 
 export interface ResultsCallbacks {
@@ -36,21 +43,32 @@ export class ResultsUI {
     screen.className = "results-screen";
     if (this.preset) screen.style.setProperty("--accent", this.preset.heroColor);
 
-    const seconds = (this.data.timeMs / 1000).toFixed(1);
+    const d = this.data;
+    const totalSeconds = Math.round(d.timeMs / 1000);
+    const time = `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
+    const verdict = d.completed ? "Finished" : d.crashes > 0 ? "Wiped out" : "Ride over";
+    const stat = (value: string, label: string) =>
+      `<div class="results-stat"><span class="value">${value}</span><span class="label">${label}</span></div>`;
 
     screen.innerHTML = `
-      <p class="results-headline">${this.preset?.title ?? "Ride complete"}</p>
-      <p class="results-score">${this.data.score}</p>
-      <p class="results-best">${this.data.isNewBest ? "New best!" : "Ride score"}</p>
-      <div class="results-stats">
-        <div class="results-stat"><span class="value">${Math.round(this.data.distancePct * 100)}%</span><span class="label">Distance</span></div>
-        <div class="results-stat"><span class="value">${seconds}s</span><span class="label">Time</span></div>
-        <div class="results-stat"><span class="value">${this.data.crashes}</span><span class="label">Crashes</span></div>
+      <div class="results-main">
+        <p class="results-headline">${this.preset?.title ?? "Ride complete"} &middot; ${verdict}</p>
+        <p class="results-score">${d.score.toLocaleString("en-US")}</p>
+        <p class="results-best">${d.isNewBest ? "New best!" : "Ride score"}</p>
+        ${d.bestTrick ? `<p class="results-best-trick">Best trick: ${d.bestTrick}</p>` : ""}
+        <div class="results-actions">
+          <button class="ui-btn" data-action="retry">Retry</button>
+          <button class="ui-btn ui-btn--ghost" data-action="share">Share</button>
+          <button class="ui-btn ui-btn--ghost" data-action="another">Try another</button>
+        </div>
       </div>
-      <div class="results-actions">
-        <button class="ui-btn" data-action="retry">Retry</button>
-        <button class="ui-btn ui-btn--ghost" data-action="share">Share</button>
-        <button class="ui-btn ui-btn--ghost" data-action="another">Try another</button>
+      <div class="results-stats">
+        ${stat(`${Math.round(d.distancePct * 100)}%`, "Distance")}
+        ${stat(time, "Time")}
+        ${stat(String(d.tricks), "Tricks")}
+        ${stat(d.trickPoints.toLocaleString("en-US"), "Trick pts")}
+        ${stat(`${d.coins}/${d.coinsTotal}`, "Coins")}
+        ${stat(String(d.crashes), "Crashes")}
       </div>
     `;
 

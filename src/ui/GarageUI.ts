@@ -9,12 +9,21 @@ export class GarageUI {
   private readonly frame: HTMLElement;
   private readonly callbacks: GarageCallbacks;
   private readonly progress: UnlockProgress;
+  /** Vehicle id -> image URL of the bike as drawn in-game. */
+  private readonly previews: Map<string, string>;
   private selectedId: string;
   private root: HTMLElement | null = null;
 
-  constructor(frame: HTMLElement, progress: UnlockProgress, selectedId: string, callbacks: GarageCallbacks) {
+  constructor(
+    frame: HTMLElement,
+    progress: UnlockProgress,
+    previews: Map<string, string>,
+    selectedId: string,
+    callbacks: GarageCallbacks
+  ) {
     this.frame = frame;
     this.progress = progress;
+    this.previews = previews;
     this.selectedId = selectedId;
     this.callbacks = callbacks;
   }
@@ -61,7 +70,9 @@ export class GarageUI {
       card.style.setProperty("--accent", `#${vehicle.colors.chassis.toString(16).padStart(6, "0")}`);
       card.disabled = !unlocked;
 
+      const preview = this.previews.get(vehicle.id);
       card.innerHTML = `
+        ${preview ? `<img class="garage-card-preview" src="${preview}" alt="" />` : ""}
         <span class="garage-card-top">
           <span class="garage-card-name">${vehicle.name}</span>
           ${selected ? `<span class="garage-badge">Riding</span>` : ""}

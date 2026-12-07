@@ -5,6 +5,7 @@ export interface ShareCardData {
   score: number;
   distancePct: number;
   crashes: number;
+  tricks: number;
   timeMs: number;
   vehicleName: string;
   /** Normalised ride path, 0..1 in both axes, y already screen-oriented (0 = top). */
@@ -57,7 +58,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, data: ShareCardData): v
   // Score block
   ctx.fillStyle = "#f5f5f0";
   ctx.font = "800 190px system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
-  ctx.fillText(String(data.score), 72, 900);
+  ctx.fillText(data.score.toLocaleString("en-US"), 72, 900);
 
   ctx.font = "600 32px system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
   ctx.fillStyle = "rgba(245,245,240,0.7)";
@@ -65,7 +66,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, data: ShareCardData): v
 
   const stats = [
     `${Math.round(data.distancePct * 100)}% distance`,
-    `${(data.timeMs / 1000).toFixed(0)}s`,
+    `${data.tricks} trick${data.tricks === 1 ? "" : "s"}`,
     `${data.crashes} crash${data.crashes === 1 ? "" : "es"}`,
     data.vehicleName,
   ];

@@ -14,7 +14,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor("#111111");
+    this.cameras.main.setBackgroundColor("#0d0f16");
     this.cameras.main.fadeIn(TUNING.UI.TRANSITION_MS / 2, 0, 0, 0);
 
     const frame = getUIFrame();

@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { TUNING } from "../config/tuning";
+import { TerrainGenerator } from "../systems/TerrainGenerator";
+import { rateTerrain } from "../systems/TerrainQuery";
 import { PRESETS, resolveTerrainParams } from "./presets";
+
+interface DataFile {
+  synthetic: boolean;
+  source?: string;
+  data: { t: number; price: number }[];
+}
+
+// Vite resolves these at build time, so the test reads exactly the files the game ships.
+const DATA_FILES = import.meta.glob<DataFile>("../../public/data/*.json", { eager: true, import: "default" });
+
+function loadData(dataFile: string): DataFile {
+  const file = DATA_FILES[`../../public${dataFile}`];
+  if (!file) throw new Error(`missing data file ${dataFile}`);
+  return file;
+}
 
 describe("PRESETS", () => {
   it("has ten maps with unique ids", () => {
@@ -24,11 +41,6 @@ describe("PRESETS", () => {
     }
   });
 
-  it("spreads maps across all three difficulties so the pack isn't one-note", () => {
-    const used = new Set(PRESETS.map((p) => p.recommendedDifficulty));
-    expect(used.size).toBe(3);
-  });
-
   it("every preset references an existing data file path under /data", () => {
     PRESETS.forEach((p) => {
       expect(p.dataFile).toMatch(/^\/data\/.+\.json$/);
@@ -36,42 +48,45 @@ describe("PRESETS", () => {
   });
 });
 
+describe("map data", () => {
+  it.each(PRESETS.map((p) => [p.id, p] as const))("%s is real, time-ordered daily closes", (_id, preset) => {
+    const file = loadData(preset.dataFile);
+    expect(file.synthetic).toBe(false);
+    expect(file.source).toMatch(/Yahoo Finance/);
+    // A year or more of trading days — these are long maps.
+    expect(file.data.length).toBeGreaterThan(240);
+    for (let i = 1; i < file.data.length; i++) {
+      expect(file.data[i].t).toBeGreaterThan(file.data[i - 1].t);
+      expect(file.data[i].price).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("difficulty labels", () => {
+  // The label on the menu has to be the terrain the player actually gets. If a
+  // tuning or data change moves a map across a threshold, this is where it shows.
+  it.each(PRESETS.map((p) => [p.id, p] as const))("%s is labelled with its measured difficulty", (_id, preset) => {
+    const prices = loadData(preset.dataFile).data.map((d) => d.price);
+    const params = resolveTerrainParams(preset);
+    const { points } = new TerrainGenerator().generate(prices, params, TUNING.WORLD.MAP_WIDTH);
+    expect(rateTerrain(points, params.MAX_CLIMB_DEG).difficulty).toBe(preset.difficulty);
+  });
+
+  it("spreads the pack across at least three difficulties so it isn't one-note", () => {
+    expect(new Set(PRESETS.map((p) => p.difficulty)).size).toBeGreaterThanOrEqual(3);
+  });
+});
+
 describe("resolveTerrainParams", () => {
-  it("falls back to the recommended difficulty's base params with no overrides", () => {
-    const preset = PRESETS.find((p) => p.id === "dotcom-bubble")!;
-    const resolved = resolveTerrainParams(preset);
-    const base = TUNING.TERRAIN[preset.recommendedDifficulty];
-
-    expect(resolved.SMOOTH_WINDOW).toBe(base.SMOOTH_WINDOW);
-    expect(resolved.VOLATILITY_FACTOR).toBe(base.VOLATILITY_FACTOR);
-    expect(resolved.MAX_SLOPE_DEG).toBe(preset.terrainOverrides?.MAX_SLOPE_DEG);
+  it("is the shared terrain recipe when a map has no overrides", () => {
+    const preset = { ...PRESETS[0], terrainOverrides: undefined };
+    expect(resolveTerrainParams(preset)).toEqual(TUNING.TERRAIN);
   });
 
-  it("only overrides the specific fields a preset provides", () => {
-    const preset = PRESETS.find((p) => p.id === "1929-crash")!;
+  it("only overrides the specific fields a map provides", () => {
+    const preset = { ...PRESETS[0], terrainOverrides: { MAX_SLOPE_DEG: 40 } };
     const resolved = resolveTerrainParams(preset);
-    const base = TUNING.TERRAIN[preset.recommendedDifficulty];
-
-    expect(resolved.SMOOTH_WINDOW).toBe(15);
-    expect(resolved.VOLATILITY_FACTOR).toBe(1.2);
-    // Not overridden - should pass through from the base difficulty preset.
-    expect(resolved.MAX_SLOPE_DEG).toBe(base.MAX_SLOPE_DEG);
-    expect(resolved.TEXTURE_WAVELENGTH_PX).toBe(base.TEXTURE_WAVELENGTH_PX);
-    expect(resolved.TEXTURE_AMP_PX).toBe(base.TEXTURE_AMP_PX);
-  });
-
-  it("gives GameStop a much higher volatility factor than its VOLATILE base", () => {
-    const preset = PRESETS.find((p) => p.id === "gamestop-squeeze-2021")!;
-    const resolved = resolveTerrainParams(preset);
-    expect(resolved.VOLATILITY_FACTOR).toBeGreaterThan(TUNING.TERRAIN.VOLATILE.VOLATILITY_FACTOR);
-  });
-
-  it("uses an explicit difficulty override instead of the preset's recommended one", () => {
-    const preset = PRESETS.find((p) => p.id === "dotcom-bubble")!;
-    const resolved = resolveTerrainParams(preset, "CHILL");
-    expect(resolved.SMOOTH_WINDOW).toBe(TUNING.TERRAIN.CHILL.SMOOTH_WINDOW);
-    expect(resolved.VOLATILITY_FACTOR).toBe(TUNING.TERRAIN.CHILL.VOLATILITY_FACTOR);
-    // The preset's own override still wins over the swapped-in base difficulty.
-    expect(resolved.MAX_SLOPE_DEG).toBe(preset.terrainOverrides?.MAX_SLOPE_DEG);
+    expect(resolved.MAX_SLOPE_DEG).toBe(40);
+    expect(resolved.SMOOTH_PX).toBe(TUNING.TERRAIN.SMOOTH_PX);
   });
 });

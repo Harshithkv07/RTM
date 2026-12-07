@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  addTexture,
-  amplifyVolatility,
   capGradient,
+  fitHeight,
+  smoothWindowFor,
   normalize,
   smooth,
   toWorldSpace,
@@ -81,37 +81,18 @@ describe("smooth", () => {
   });
 });
 
-describe("amplifyVolatility", () => {
-  it("leaves the series unchanged at factor 1 (identity)", () => {
-    const values = normalize([1, 3, 2, 5, 4]);
-    const result = amplifyVolatility(values, 1);
-    values.forEach((v, i) => expect(result[i]).toBeCloseTo(v, 5));
-  });
-
-  it("exaggerates a big move more than small moves as factor grows", () => {
-    // One dramatic jump surrounded by tiny wiggles.
-    const values = normalize([0, 1, 2, 1, 50, 49, 50]);
-    const mild = amplifyVolatility(values, 1.2);
-    const strong = amplifyVolatility(values, 4);
-
-    // The dramatic jump's index in the normalized series.
-    const jumpIndex = 4;
-    const mildJump = Math.abs(mild[jumpIndex] - mild[jumpIndex - 1]);
-    const strongJump = Math.abs(strong[jumpIndex] - strong[jumpIndex - 1]);
-    expect(strongJump).toBeGreaterThan(mildJump);
-  });
-
-  it("keeps output within [0, 1]", () => {
-    const values = normalize([5, 1, 9, 2, 8, 3, 7]);
-    const result = amplifyVolatility(values, 5);
-    result.forEach((v) => {
-      expect(v).toBeGreaterThanOrEqual(0);
-      expect(v).toBeLessThanOrEqual(1);
-    });
-  });
-});
-
 describe("capGradient", () => {
+  it("caps climbs and descents separately", () => {
+    // A sharp step up and a sharp step down, on a 50x100 world with 10px spacing.
+    const up = capGradient([0, 0, 1, 1, 1, 1], 60, 50, 100, 1, 20);
+    const down = capGradient([1, 1, 0, 0, 0, 0], 60, 50, 100, 1, 20);
+    const dx = 10;
+    const rise = Math.max(...up.slice(1).map((v, i) => v - up[i])) * 100;
+    const drop = Math.max(...down.slice(1).map((v, i) => down[i] - v)) * 100;
+    expect(rise).toBeCloseTo(Math.tan((20 * Math.PI) / 180) * dx, 5);
+    expect(drop).toBeCloseTo(Math.tan((60 * Math.PI) / 180) * dx, 5);
+  });
+
   it("leaves a shallow ramp unchanged in slope direction", () => {
     const values = [0, 0.05, 0.1, 0.15, 0.2];
     const result = capGradient(values, 80, 400, 400, 1);
@@ -132,25 +113,6 @@ describe("capGradient", () => {
     for (let i = 1; i < result.length; i++) {
       expect(Math.abs(result[i] - result[i - 1])).toBeLessThanOrEqual(maxDelta + 1e-9);
     }
-  });
-});
-
-describe("addTexture", () => {
-  it("is a no-op at zero amplitude", () => {
-    const values = [0.2, 0.4, 0.6];
-    expect(addTexture(values, 1000, 500, 200, 0)).toEqual(values);
-  });
-
-  it("perturbs flat data so it is no longer perfectly flat", () => {
-    const flat = new Array(20).fill(0.5);
-    const textured = addTexture(flat, 1000, 500, 200, 12);
-    const allSame = textured.every((v) => v === textured[0]);
-    expect(allSame).toBe(false);
-  });
-
-  it("is deterministic for the same inputs", () => {
-    const values = [0.1, 0.2, 0.3, 0.4];
-    expect(addTexture(values, 900, 400, 150, 9)).toEqual(addTexture(values, 900, 400, 150, 9));
   });
 });
 
@@ -176,65 +138,124 @@ describe("toWorldSpace", () => {
   });
 });
 
+describe("smoothWindowFor", () => {
+  it("leaves sparse data (days far apart) unsmoothed", () => {
+    // 250 days over 24000px is ~96px a day — a 100px span is one day, i.e. no smoothing.
+    expect(smoothWindowFor(100, 250, 24000)).toBe(1);
+  });
+
+  it("smooths dense data over more days to cover the same world span", () => {
+    // 1000 days over 24000px is 24px a day: 100px is ~4 days, rounded up to odd.
+    expect(smoothWindowFor(100, 1000, 24000)).toBe(5);
+  });
+
+  it("always returns an odd window so it stays centred", () => {
+    for (const count of [50, 300, 700, 1200]) {
+      expect(smoothWindowFor(100, count, 24000) % 2).toBe(1);
+    }
+  });
+});
+
+describe("fitHeight", () => {
+  it("makes the median day exactly the target slope when unclamped", () => {
+    // Alternating 0.01 moves over 100 points spread across 990px: 10px per day.
+    const values = Array.from({ length: 100 }, (_, i) => (i % 2) * 0.01);
+    const height = fitHeight(values, 990, 45, 1, 1e9);
+    // tan(45) * 10px / 0.01 = 1000
+    expect(height).toBeCloseTo(1000, 3);
+  });
+
+  it("clamps to the floor and ceiling", () => {
+    const calm = Array.from({ length: 100 }, (_, i) => (i % 2) * 0.0001);
+    const wild = Array.from({ length: 100 }, (_, i) => (i % 2) * 0.9);
+    expect(fitHeight(calm, 1000, 12, 800, 2000)).toBe(2000);
+    expect(fitHeight(wild, 1000, 12, 800, 2000)).toBe(800);
+  });
+
+  it("falls back to the floor for a flat series", () => {
+    expect(fitHeight([0.5, 0.5, 0.5], 1000, 12, 900, 2000)).toBe(900);
+  });
+});
+
 describe("TerrainGenerator.generate", () => {
-  const preset = {
-    SMOOTH_WINDOW: 3,
-    VOLATILITY_FACTOR: 2,
-    MAX_SLOPE_DEG: 40,
-    TEXTURE_WAVELENGTH_PX: 300,
-    TEXTURE_AMP_PX: 20,
+  const params = {
+    SMOOTH_PX: 100,
+    TREND_PX: 600,
+    CHOP_GAIN: 0.35,
+    TARGET_MEDIAN_SLOPE_DEG: 12,
+    MIN_HEIGHT: 400,
+    MAX_HEIGHT: 2000,
+    MAX_SLOPE_DEG: 50,
+    MAX_CLIMB_DEG: 35,
+    CORNER_EASE_PX: 54,
   };
+  const wavy = (n: number) => Array.from({ length: n }, (_, i) => 100 + Math.sin(i / 9) * 20 + (i % 3));
 
-  it("spans the requested world size and stays inside it", () => {
-    const prices = [10, 12, 11, 15, 20, 18, 25, 22, 30];
-    const generator = new TerrainGenerator();
-    const points = generator.generate(prices, preset, 1000, 500);
-
+  it("spans the world width and stays inside the fitted height", () => {
+    const { points, height } = new TerrainGenerator().generate(wavy(250), params, 6000);
     expect(points[0].x).toBe(0);
-    expect(points[points.length - 1].x).toBe(1000);
+    expect(points[points.length - 1].x).toBe(6000);
+    expect(height).toBeGreaterThanOrEqual(params.MIN_HEIGHT);
+    expect(height).toBeLessThanOrEqual(params.MAX_HEIGHT);
     points.forEach((p) => {
       expect(p.y).toBeGreaterThanOrEqual(0);
-      expect(p.y).toBeLessThanOrEqual(500);
+      expect(p.y).toBeLessThanOrEqual(height);
     });
   });
 
   it("sets point density from the world size, not the dataset length", () => {
     const generator = new TerrainGenerator();
-    const sparse = generator.generate([10, 30, 20, 40], preset, 1800, 500);
-    const dense = generator.generate(
-      Array.from({ length: 900 }, (_, i) => 10 + Math.sin(i / 20) * 20),
-      preset,
-      1800,
-      500
-    );
-
-    // Both land on the same grid: 1800px / 18px spacing.
+    const sparse = generator.generate([10, 30, 20, 40], params, 1800).points;
+    const dense = generator.generate(wavy(900), params, 1800).points;
     const expected = Math.round(1800 / TARGET_POINT_SPACING_PX);
     expect(sparse).toHaveLength(expected);
     expect(dense).toHaveLength(expected);
-
-    const spacing = sparse[1].x - sparse[0].x;
-    expect(spacing).toBeCloseTo(TARGET_POINT_SPACING_PX, 0);
+    expect(sparse[1].x - sparse[0].x).toBeCloseTo(TARGET_POINT_SPACING_PX, 0);
   });
 
-  it("makes a longer world proportionally longer, not denser", () => {
-    const prices = Array.from({ length: 250 }, (_, i) => 100 + Math.sin(i / 12) * 30);
-    const generator = new TerrainGenerator();
-
-    const short = generator.generate(prices, preset, 6000, 900);
-    const long = generator.generate(prices, preset, 30000, 4500);
-
-    expect(long.length).toBeGreaterThan(short.length * 4);
-    expect(long[long.length - 1].x).toBe(30000);
-    // Spacing is unchanged — the map got longer, the terrain didn't get finer.
-    expect(long[1].x - long[0].x).toBeCloseTo(short[1].x - short[0].x, 0);
+  it("keeps the chart's shape: the highest close is the highest ground", () => {
+    const prices = [10, 11, 12, 40, 13, 12, 11, 10, 9, 10];
+    const { points } = new TerrainGenerator().generate(prices, { ...params, MAX_SLOPE_DEG: 89 }, 2000);
+    const top = points.reduce((best, p) => (p.y < best.y ? p : best));
+    // Day 3 of 9 sits at x = 3/9 of the world.
+    expect(top.x).toBeGreaterThan(2000 * (2 / 9));
+    expect(top.x).toBeLessThan(2000 * (4 / 9));
   });
 
-  it("keeps a flat, boring series rideable (still varies slightly, not literally flat)", () => {
-    const prices = new Array(30).fill(100).map((p, i) => p + (i % 2 === 0 ? 0.1 : -0.1));
+  it("never exceeds the descent or climb caps, however violent the data", () => {
+    // A squeeze and a crash: straight up, then straight down.
+    const spike = [...Array(40).fill(10), ...Array(40).fill(100), ...Array(40).fill(1)];
+    const { points } = new TerrainGenerator().generate(spike, params, 4000);
+    let steepestClimb = 0;
+    let steepestDrop = 0;
+    for (let i = 1; i < points.length; i++) {
+      // y is down: a negative dy is a climb.
+      const deg = (Math.atan2(points[i - 1].y - points[i].y, points[i].x - points[i - 1].x) * 180) / Math.PI;
+      steepestClimb = Math.max(steepestClimb, deg);
+      steepestDrop = Math.max(steepestDrop, -deg);
+    }
+    expect(steepestClimb).toBeLessThanOrEqual(params.MAX_CLIMB_DEG + 0.01);
+    expect(steepestDrop).toBeLessThanOrEqual(params.MAX_SLOPE_DEG + 0.01);
+    // And the caps actually bind here, so the test is testing something.
+    expect(steepestClimb).toBeGreaterThan(params.MAX_CLIMB_DEG - 3);
+    expect(steepestDrop).toBeGreaterThan(params.MAX_CLIMB_DEG + 3);
+  });
+
+  it("keeps a short spike's peak at full height and on its day, however gentle the climb cap", () => {
+    // A GameStop: flat, a three-day spike, flat again.
+    const prices = [...Array(60).fill(10), 100, 100, 100, ...Array(60).fill(10)];
+    const gentle = { ...params, MAX_CLIMB_DEG: 8, TREND_PX: 1, CHOP_GAIN: 1 };
+    const { points, height } = new TerrainGenerator().generate(prices, gentle, 6000);
+    const top = points.reduce((best, p) => (p.y < best.y ? p : best));
+    // The spike sits at days 60-62 of 122.
+    expect(top.x).toBeGreaterThan(6000 * (57 / 122));
+    expect(top.x).toBeLessThan(6000 * (65 / 122));
+    // Near the very top of the world, not lagging halfway up a ramp.
+    expect(top.y).toBeLessThan(height * 0.1);
+  });
+
+  it("is deterministic", () => {
     const generator = new TerrainGenerator();
-    const points = generator.generate(prices, preset, 1000, 500);
-    const allSameY = points.every((p) => p.y === points[0].y);
-    expect(allSameY).toBe(false);
+    expect(generator.generate(wavy(300), params, 5000)).toEqual(generator.generate(wavy(300), params, 5000));
   });
 });
